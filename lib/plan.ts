@@ -1,7 +1,7 @@
 import { resolveCreditCap } from "./cap";
 import { estimateJob } from "./estimate";
 import { evenDimension, slugify } from "./format";
-import { DEFAULT_GPU_IMAGE, gpuById, modelById, stageById } from "./models";
+import { DEFAULT_GPU_IMAGE, gpuById, modelById, resolveModelPicks, stageById } from "./models";
 import type {
   AspectId,
   ComfyNode,
@@ -10,6 +10,7 @@ import type {
   JobManifest,
   JobPlan,
   ManifestClip,
+  ModelPicks,
   SandboxSpec,
   StageId,
 } from "./types";
@@ -41,7 +42,8 @@ export function buildPlan(manifest: JobManifest, creditCapUsd = resolveCreditCap
   const outputFps = stages.includes("rife") ? 60 : manifest.fps;
   const { videos, audios } = relayout(manifest.clips);
   const videoDurationSec = videos.reduce((total, clip) => total + durationOf(clip), 0);
-  const estimate = estimateJob(videoDurationSec, stages, cap);
+  const picks = resolveModelPicks(manifest.modelPicks);
+  const estimate = estimateJob(videoDurationSec, stages, cap, picks);
   const gpu = gpuById(estimate.gpuId);
   const inputs = buildInputs(videos, audios, manifest.fps);
   const fileGraph = graphFor("files", videos, audios, manifest, size, blurFill, outputFps, videoDurationSec);
@@ -50,7 +52,7 @@ export function buildPlan(manifest: JobManifest, creditCapUsd = resolveCreditCap
   const fileCommands = commandsFor("files", inputs, fileGraph, slug, outputFps, manifest);
   const sandboxCommands = commandsFor("lavfi", inputs, sandboxGraph, slug, outputFps, manifest);
   const comfyEnabled = stages.some((stageId) => stageById(stageId).kind === "comfy");
-  const workflow = buildWorkflow(videos, stages, outputFps, slug);
+  const workflow = buildWorkflow(videos, stages, outputFps, slug, picks);
   const envVars: Record<string, string> = {};
   if (process.env.COMFY_URL) envVars.COMFY_URL = process.env.COMFY_URL;
   const sandbox: SandboxSpec = {
@@ -340,7 +342,7 @@ function segmentsFor(videos: ManifestClip[], beats: number[], beatSync: boolean,
   return segments;
 }
 
-function buildWorkflow(videos: ManifestClip[], stages: StageId[], outputFps: number, slug: string): ComfyWorkflow {
+function buildWorkflow(videos: ManifestClip[], stages: StageId[], outputFps: number, slug: string, picks: ModelPicks): ComfyWorkflow {
   const prompt: Record<string, ComfyNode> = {};
   const first = videos[0];
   prompt["1"] = {
@@ -358,71 +360,129 @@ function buildWorkflow(videos: ManifestClip[], stages: StageId[], outputFps: num
   let imageNode = "1";
   let nextId = 2;
   const models: ComfyWorkflow["extra_data"]["hearthcut"]["models"] = [];
-  const addModel = (stageId: StageId, modelId: string) => {
+  const addModel = (stageId: string, modelId: string) => {
     const model = modelById(modelId);
     if (!model) return;
-    models.push({ stageId, hfId: model.hfId, name: model.name });
+    models.push({ stageId, hfId: model.hfId, name: model.name, license: model.license, gated: model.gated });
+  };
+  const pushNode = (node: ComfyNode) => {
+    const id = String(nextId);
+    prompt[id] = node;
+    nextId += 1;
+    return id;
   };
   if (stages.includes("ltx-2.5")) {
-    addModel("ltx-2.5", "ltx-2.5");
-    const model = modelById("ltx-2.5");
-    prompt[String(nextId)] = {
-      class_type: "LTXVLoader",
-      inputs: { ckpt_name: "ltx-2.5.safetensors" },
-      _meta: { title: "LTX 2.5", hfId: model?.hfId, pack: "ComfyUI-LTXVideo" },
-    };
-    nextId += 1;
+    const generator = modelById(picks.generator);
+    if (generator) {
+      addModel("ltx-2.5", generator.id);
+      if (generator.id === "ltx-2.5") {
+        pushNode({
+          class_type: "LTXVLoader",
+          inputs: { ckpt_name: "ltx-2.5-22b-distilled.safetensors", repo_id: generator.hfId, gated: true },
+          _meta: { title: generator.name, hfId: generator.hfId, pack: "ComfyUI-LTXVideo", license: generator.license },
+        });
+        for (const loraId of picks.icLoras) {
+          const lora = modelById(loraId);
+          if (!lora) continue;
+          addModel("ltx-2.5", lora.id);
+          pushNode({
+            class_type: "LTXVLoRALoader",
+            inputs: { lora_name: `${lora.id}.safetensors`, repo_id: lora.hfId, gated: true },
+            _meta: { title: lora.name, hfId: lora.hfId, pack: "ComfyUI-LTXVideo", license: lora.license },
+          });
+        }
+      } else {
+        pushNode({
+          class_type: "WanVideoModelLoader",
+          inputs: { model: generator.hfId, repo_id: generator.hfId },
+          _meta: { title: generator.name, hfId: generator.hfId, pack: "ComfyUI-WanVideoWrapper", license: generator.license },
+        });
+      }
+    }
   }
   if (stages.includes("comfy-v2v")) {
-    addModel("comfy-v2v", "wan-vace");
-    addModel("comfy-v2v", "sam2");
-    prompt[String(nextId)] = {
-      class_type: "WanVideoModelLoader",
-      inputs: { model: "wan-vace-14b.safetensors" },
-      _meta: { title: "Wan VACE", hfId: modelById("wan-vace")?.hfId, pack: "ComfyUI-WanVideoWrapper" },
-    };
-    nextId += 1;
-    prompt[String(nextId)] = {
-      class_type: "DownloadAndLoadSAM2Model",
-      inputs: { model: "sam2_hiera_large.safetensors", segmentor: "video", device: "cuda" },
-      _meta: { title: "SAM 2 matting", hfId: modelById("sam2")?.hfId, pack: "ComfyUI-segment-anything-2" },
-    };
-    nextId += 1;
+    const vfx = modelById(picks.vfx);
+    const matte = modelById(picks.matte);
+    if (vfx) {
+      addModel("comfy-v2v", vfx.id);
+      const bernini = vfx.id === "bernini-r";
+      pushNode({
+        class_type: bernini ? "BerniniRLoader" : "WanVideoModelLoader",
+        inputs: { model: vfx.hfId, repo_id: vfx.hfId },
+        _meta: {
+          title: vfx.name,
+          hfId: vfx.hfId,
+          pack: bernini ? "Comfy-Org/Bernini-R" : "ComfyUI-WanVideoWrapper",
+          license: vfx.license,
+        },
+      });
+    }
+    if (matte) {
+      addModel("comfy-v2v", matte.id);
+      if (matte.id === "birefnet") {
+        pushNode({
+          class_type: "BiRefNetLoader",
+          inputs: { model: "BiRefNet", repo_id: matte.hfId },
+          _meta: { title: matte.name, hfId: matte.hfId, pack: "Comfy-Org/BiRefNet", license: matte.license },
+        });
+      } else {
+        pushNode({
+          class_type: "DownloadAndLoadSAM2Model",
+          inputs: { model: "sam2.1_hiera_large.safetensors", repo_id: matte.hfId, segmentor: "video", device: "cuda" },
+          _meta: { title: matte.name, hfId: matte.hfId, pack: "ComfyUI-segment-anything-2", license: matte.license },
+        });
+      }
+    }
   }
   if (stages.includes("rife")) {
-    addModel("rife", "rife");
-    prompt[String(nextId)] = {
-      class_type: "RIFE VFI",
-      inputs: {
-        ckpt_name: "rife47.pth",
-        multiplier: 2,
-        frames: [imageNode, 0],
-      },
-      _meta: { title: "RIFE 60fps", hfId: modelById("rife")?.hfId, pack: "ComfyUI-Frame-Interpolation" },
-    };
-    imageNode = String(nextId);
-    nextId += 1;
+    const interp = modelById(picks.interp);
+    if (interp) {
+      addModel("rife", interp.id);
+      const film = interp.id === "film";
+      imageNode = pushNode({
+        class_type: film ? "FILM VFI" : "RIFE VFI",
+        inputs: {
+          ckpt_name: film ? "film_net_fp16.pt" : "rife426.pth",
+          repo_id: interp.hfId,
+          multiplier: 2,
+          frames: [imageNode, 0],
+        },
+        _meta: { title: interp.name, hfId: interp.hfId, pack: "ComfyUI-Frame-Interpolation", license: interp.license },
+      });
+    }
   }
   if (stages.includes("upscale")) {
-    addModel("upscale", "realesrgan");
-    const loaderId = String(nextId);
-    prompt[loaderId] = {
-      class_type: "UpscaleModelLoader",
-      inputs: { model_name: "RealESRGAN_x2plus.pth" },
-      _meta: { title: "Real-ESRGAN", hfId: modelById("realesrgan")?.hfId, pack: "core" },
-    };
-    nextId += 1;
-    const upId = String(nextId);
-    prompt[upId] = {
-      class_type: "ImageUpscaleWithModel",
-      inputs: { upscale_model: [loaderId, 0], image: [imageNode, 0] },
-      _meta: { title: "2x upscale", pack: "core" },
-    };
-    imageNode = upId;
-    nextId += 1;
+    const up = modelById(picks.upscale);
+    if (up) {
+      addModel("upscale", up.id);
+      if (up.id === "ltx-ic-2x") {
+        imageNode = pushNode({
+          class_type: "LTXVLoRALoader",
+          inputs: { lora_name: "pixel-spatial-upscaler.safetensors", repo_id: up.hfId, gated: true, image: [imageNode, 0] },
+          _meta: { title: up.name, hfId: up.hfId, pack: "ComfyUI-LTXVideo", license: up.license },
+        });
+      } else if (up.id === "flashvsr") {
+        imageNode = pushNode({
+          class_type: "FlashVSRUpscale",
+          inputs: { repo_id: up.hfId, image: [imageNode, 0] },
+          _meta: { title: up.name, hfId: up.hfId, pack: "FlashVSR", license: up.license },
+        });
+      } else {
+        const loaderId = pushNode({
+          class_type: "SeedVR2Load",
+          inputs: { model: up.id === "seedvr2-3b" ? "seedvr2-3b" : "seedvr2-7b", repo_id: up.hfId },
+          _meta: { title: up.name, hfId: up.hfId, pack: "Comfy-Org/SeedVR2", license: up.license },
+        });
+        imageNode = pushNode({
+          class_type: "SeedVR2Upscale",
+          inputs: { model: [loaderId, 0], image: [imageNode, 0] },
+          _meta: { title: `${up.name} upscale`, hfId: up.hfId, pack: "Comfy-Org/SeedVR2", license: up.license },
+        });
+      }
+    }
   }
-  if (stages.includes("loudnorm-mix")) addModel("loudnorm-mix", "hunyuan-foley");
-  prompt[String(nextId)] = {
+  if (stages.includes("loudnorm-mix")) addModel("loudnorm-mix", picks.foley);
+  pushNode({
     class_type: "VHS_VideoCombine",
     inputs: {
       images: [imageNode, 0],
@@ -434,8 +494,21 @@ function buildWorkflow(videos: ManifestClip[], stages: StageId[], outputFps: num
       save_output: true,
     },
     _meta: { title: "Write master", pack: "ComfyUI-VideoHelperSuite" },
+  });
+  const gatedIds = [...new Set(models.filter((model) => model.gated).map((model) => model.hfId))];
+  return {
+    client_id: "hearthcut",
+    prompt,
+    extra_data: {
+      hearthcut: {
+        models,
+        gatedNote:
+          gatedIds.length > 0
+            ? "Accept the LTX-2.x Community License on each gated Hugging Face card before a sandbox can download these weights. HearthCut is a general Daytona GPU video editor, not an LTX product."
+            : undefined,
+      },
+    },
   };
-  return { client_id: "hearthcut", prompt, extra_data: { hearthcut: { models } } };
 }
 
 function relayout(clips: ManifestClip[]): { videos: ManifestClip[]; audios: ManifestClip[] } {

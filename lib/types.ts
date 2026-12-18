@@ -44,6 +44,16 @@ export interface ManifestCaption {
   end: number;
 }
 
+export interface ModelPicks {
+  generator: string;
+  vfx: string;
+  interp: string;
+  upscale: string;
+  matte: string;
+  foley: string;
+  icLoras: string[];
+}
+
 export interface JobManifest {
   projectName: string;
   aspect: AspectId;
@@ -55,6 +65,7 @@ export interface JobManifest {
   contactSheet?: boolean;
   coverFrame?: boolean;
   creditCapUsd?: number;
+  modelPicks?: ModelPicks;
 }
 
 export interface SandboxResources {
@@ -88,12 +99,17 @@ export interface Blocker {
 export interface Estimate {
   videoDurationSec: number;
   runtimeSec: number;
+  /** High end of the spot range. The credit cap uses this number. */
   costUsd: number;
+  /** Low end of the spot range, same runtime. */
+  costUsdLow: number;
   gpuId: GpuId;
   gpuLabel: string;
   gpuVramGb: number;
   peakVramGb: number;
   usdPerSecond: number;
+  usdPerHourLow: number;
+  usdPerHourHigh: number;
   blockers: Blocker[];
   launchAllowed: boolean;
   stageLoads: { stageId: StageId; loadSec: number; runSec: number }[];
@@ -102,7 +118,7 @@ export interface Estimate {
 export interface ComfyNode {
   class_type: string;
   inputs: Record<string, string | number | boolean | unknown[]>;
-  _meta: { title: string; hfId?: string; pack?: string };
+  _meta: { title: string; hfId?: string; pack?: string; license?: string };
 }
 
 export interface ComfyWorkflow {
@@ -110,7 +126,8 @@ export interface ComfyWorkflow {
   prompt: Record<string, ComfyNode>;
   extra_data: {
     hearthcut: {
-      models: { stageId: string; hfId: string; name: string }[];
+      models: { stageId: string; hfId: string; name: string; license: string; gated: boolean }[];
+      gatedNote?: string;
     };
   };
 }

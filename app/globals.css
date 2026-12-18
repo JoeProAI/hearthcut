@@ -874,6 +874,75 @@ button:disabled {
   box-shadow: inset 3px 0 0 var(--volt);
 }
 
+.model-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gated-note {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--tape);
+  background: #2a1618;
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.model-role {
+  margin: 0;
+  padding: 6px 8px 8px;
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.model-role:disabled {
+  opacity: 0.45;
+}
+
+.model-role legend {
+  padding: 0 4px;
+  font-family: var(--font-mono), "JetBrains Mono", monospace;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--mute);
+}
+
+.model-option {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  gap: 8px;
+  align-items: start;
+  font-size: 12px;
+}
+
+.model-option strong,
+.model-option em,
+.model-option small {
+  display: block;
+}
+
+.model-option em,
+.model-option small {
+  color: var(--mute);
+  font-style: normal;
+  font-family: var(--font-mono), "JetBrains Mono", monospace;
+  font-size: 10px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.model-option.is-selected strong {
+  color: var(--volt);
+}
+
+.model-option.is-gated.is-selected strong {
+  color: var(--tape);
+}
+
 .template:hover:not(:disabled) {
   border-color: var(--cyan);
 }

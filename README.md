@@ -37,7 +37,36 @@ Open `http://localhost:3000`.
 - A live launch on the published app requires the signed-in viewer. Dry-run stays available without spending. Locally, the dev server simulates a viewer so the bay can be exercised without a login.
 - Spot requires a GPU, so FFmpeg-only jobs still request RTX PRO 6000.
 
-Costs in `lib/models.ts` are planning estimates for the meter, not a Daytona invoice. Hugging Face ids live on each model's `hfId`.
+Spot rates in `lib/models.ts` are the December 18, 2026 Daytona ranges, used by the meter. They are not an invoice. The credit cap uses the high end of each range.
+
+| Box | Spot | Role |
+| --- | --- | --- |
+| RTX PRO 6000 96 GB | $1.95–$3.41/hr | Default. CPU and RAM add about $0.40–$1.40/hr. |
+| H200 141 GB | $2.87/hr | Headroom only. This stack does not require it. |
+| B300 | $5.17/hr | Not selected. Launching one needs an explicit yes. |
+
+## Commercial model stack
+
+HearthCut is a general Daytona GPU video editor. It can run LTX-2.5 under the LTX-2.x Community License. That license is free, including commercial use, while annual revenue with affiliates stays under $10M. It is not a license to ship a product that competes with or replaces Lightricks. The weights are gated: someone has to accept the license on each Hugging Face card before a sandbox can download them.
+
+The model picker and the ComfyUI workflow both read `lib/models.ts`. Defaults:
+
+| Role | Default | Hugging Face | License |
+| --- | --- | --- | --- |
+| Generator | LTX-2.5 | `Lightricks/LTX-2.5` | LTX-2.x Community, gated. 22B synced video and audio, native multishot, Retake. 32 GB minimum, 4K peak about 72.8–94.7 GB. |
+| Generator alternate | Wan 2.2 A14B / TI2V-5B | `Wan-AI/Wan2.2-T2V-A14B`, `Wan-AI/Wan2.2-TI2V-5B` | Apache 2.0. A14B peaked about 81 GB. |
+| VFX | Bernini-R | `ByteDance/Bernini-R` | Apache 2.0. |
+| VFX alternate | Wan 2.2 VACE-Fun, Wan 2.1 VACE | `alibaba-pai/Wan2.2-VACE-Fun-A14B`, `Wan-AI/Wan2.1-VACE-14B` | Apache 2.0. |
+| IC-LoRA | Clean Plate, Alpha Gen, Ingredients, Day-to-Night, Colorization, Deblur, Restore, 2x upscaler | `Lightricks/LTX-2.5-22b-IC-LoRA-*` | Same gated LTX-2.x Community license. Off until selected. |
+| Interpolate | RIFE 4.26, or FILM | `Comfy-Org/Frame-Interpolation` | MIT. |
+| Upscale | SeedVR2 7B | `ByteDance-Seed/SeedVR2-7B` | Apache 2.0. Speed variant is the `Comfy-Org/SeedVR2` 3B repack. |
+| Upscale alternate | FlashVSR v1.1 | `JunhaoZhuang/FlashVSR-v1.1` | Apache 2.0. |
+| Matte | BiRefNet, or SAM 2.1 | `ZhengPeng7/BiRefNet`, `facebook/sam2.1-hiera-large` | MIT, Apache 2.0. |
+| Foley | HunyuanVideo-Foley | `tencent/HunyuanVideo-Foley` | Tencent Hunyuan Community. US is allowed. EU, UK, and South Korea are not. |
+
+Every default in that table fits one RTX PRO 6000. The meter plans 4K LTX-2.5 on the slower published wall time (about 13.6–25.8 minutes for 10 seconds of best-quality 4K, including model load), so a full generate-and-finish pass can trip the 15-minute auto-stop before it spends the cap. Cold start to ready is about 3 minutes 10 seconds when the box is cold.
+
+MMAudio, MatAnyone, GIMM-VFI, and MiniMax H3 are not in this stack.
 
 ## Environment
 

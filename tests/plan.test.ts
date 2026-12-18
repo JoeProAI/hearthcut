@@ -84,7 +84,7 @@ test("square social plan blurs the sides and stays spot-only", () => {
   assert.ok(plan.comfy.workflow.extra_data.hearthcut.models.some((model) => model.hfId.includes("/")));
 });
 
-test("stacked GPU stages step up the class and can trip the auto-stop", () => {
+test("stacked GPU stages stay on RTX PRO 6000 and can trip the auto-stop", () => {
   const validated = validateManifest(
     manifest({
       stages: ["ltx-2.5", "comfy-v2v", "rife", "upscale", "square-frame", "loudnorm-mix"],
@@ -93,12 +93,31 @@ test("stacked GPU stages step up the class and can trip the auto-stop", () => {
   assert.equal(validated.ok, true);
   if (!validated.ok) return;
   const plan = buildPlan(validated.manifest, 5);
-  assert.equal(plan.estimate.gpuId, "b300");
-  assert.ok(plan.estimate.peakVramGb > 141);
-  assert.equal(plan.sandbox.resources.gpuType, "B300");
+  const pinned = plan.comfy.workflow.extra_data.hearthcut.models.map((model) => model.hfId);
+  assert.equal(plan.estimate.gpuId, "rtx-pro-6000");
+  assert.ok(plan.estimate.peakVramGb <= 96);
+  assert.ok(plan.estimate.peakVramGb >= 80);
+  assert.equal(plan.sandbox.resources.gpuType, "RTX-PRO-6000");
   assert.equal(plan.comfy.enabled, true);
+  assert.ok(pinned.includes("Lightricks/LTX-2.5"));
+  assert.ok(pinned.includes("ByteDance/Bernini-R"));
+  assert.ok(pinned.includes("ZhengPeng7/BiRefNet"));
+  assert.ok(pinned.includes("Comfy-Org/Frame-Interpolation"));
+  assert.ok(pinned.includes("ByteDance-Seed/SeedVR2-7B"));
+  assert.ok(pinned.includes("tencent/HunyuanVideo-Foley"));
+  assert.match(plan.comfy.workflow.extra_data.hearthcut.gatedNote ?? "", /LTX-2\.x Community License/);
+  const blob = JSON.stringify(plan).toLowerCase();
+  for (const banned of ["mmaudio", "matanyone", "gimm-vfi", "minimax", "real-esrgan", "rife47"]) {
+    assert.equal(blob.includes(banned), false, banned);
+  }
   assert.ok(plan.estimate.blockers.some((blocker) => blocker.code === "AUTO_STOP_WINDOW"));
   assert.equal(plan.estimate.launchAllowed, false);
+  assert.ok(plan.estimate.costUsd >= plan.estimate.costUsdLow);
+});
+
+test("rejects a model that is not in the commercial stack", () => {
+  const rejected = validateManifest(manifest({ modelPicks: { generator: "minimax-h3" } }));
+  assert.equal(rejected.ok, false);
 });
 
 test("validation rejects an unknown stage and a backwards trim", () => {

@@ -1,3 +1,4 @@
+import { assertKnownPicks } from "./models";
 import { STAGE_IDS } from "./types";
 import type { AspectId, Grade, JobManifest, ManifestCaption, ManifestClip, StageId, TrackId } from "./types";
 
@@ -34,6 +35,8 @@ export function validateManifest(input: unknown): { ok: true; manifest: JobManif
   if (creditCapUsd !== undefined && (typeof creditCapUsd !== "number" || !Number.isFinite(creditCapUsd) || creditCapUsd <= 0)) {
     return fail("Credit cap must be a positive number.");
   }
+  const picks = assertKnownPicks(body.modelPicks);
+  if ("error" in picks) return fail(picks.error);
   return {
     ok: true,
     manifest: {
@@ -47,6 +50,7 @@ export function validateManifest(input: unknown): { ok: true; manifest: JobManif
       contactSheet: body.contactSheet === true,
       coverFrame: body.coverFrame === true,
       creditCapUsd: typeof creditCapUsd === "number" ? creditCapUsd : undefined,
+      modelPicks: picks.picks,
     },
   };
 }

@@ -7,7 +7,7 @@ import type { RecipeId } from "@/engine/recipes";
 import { detectBeats, waveformPeaks } from "@/lib/beats";
 import { estimateJob } from "@/lib/estimate";
 import { deliverySize } from "@/lib/plan";
-import { STAGES } from "@/lib/models";
+import { DEFAULT_MODEL_PICKS, STAGES } from "@/lib/models";
 import { applyTemplateClips, templateById } from "@/lib/templates";
 import {
   createId,
@@ -20,7 +20,7 @@ import {
   trimClip,
 } from "@/lib/timeline";
 import type { Clip } from "@/lib/timeline";
-import type { AspectId, JobManifest, JobRecord, StageId } from "@/lib/types";
+import type { AspectId, JobManifest, JobRecord, ModelPicks, StageId } from "@/lib/types";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 export interface Asset {
@@ -94,6 +94,7 @@ export function useEditor() {
   const [creditCapUsd, setCreditCapUsd] = useState(5);
   const [capOverride, setCapOverride] = useState<number | null>(null);
   const [meter, setMeter] = useState(0);
+  const [modelPicks, setModelPicks] = useState<ModelPicks>(DEFAULT_MODEL_PICKS);
 
   const transport = useRef<Transport>({ time: 0, playing: false, rate: 1 });
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -135,8 +136,8 @@ export function useEditor() {
   const videoDuration = trackDuration(videoClips);
   const programDuration = Math.max(videoDuration, trackDuration(audioClips));
   const estimate = useMemo(
-    () => estimateJob(videoDuration, enabledStages, activeCap),
-    [videoDuration, enabledStages, activeCap],
+    () => estimateJob(videoDuration, enabledStages, activeCap, modelPicks),
+    [videoDuration, enabledStages, activeCap, modelPicks],
   );
 
   function fonts() {
@@ -583,6 +584,7 @@ export function useEditor() {
       contactSheet,
       coverFrame,
       creditCapUsd: activeCap,
+      modelPicks,
     };
   }
 
@@ -920,6 +922,16 @@ export function useEditor() {
     setCapOverride,
     meter,
     estimate,
+    modelPicks,
+    setModelPick(role: Exclude<keyof ModelPicks, "icLoras">, id: string) {
+      setModelPicks((current) => ({ ...current, [role]: id }));
+    },
+    toggleIcLora(id: string) {
+      setModelPicks((current) => ({
+        ...current,
+        icLoras: current.icLoras.includes(id) ? current.icLoras.filter((item) => item !== id) : [...current.icLoras, id],
+      }));
+    },
     canvasRef,
     sinkRef,
     fileRef,

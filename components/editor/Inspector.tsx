@@ -1,10 +1,11 @@
 "use client";
 
-import { formatHms, formatUsd } from "@/lib/format";
+import { formatHms, formatHourlyRange, formatUsd, formatUsdRange } from "@/lib/format";
 import { GPU_CLASSES, STAGES } from "@/lib/models";
 import { TEMPLATES } from "@/lib/templates";
 import { Copy, Download } from "lucide-react";
 import { useState } from "react";
+import { ModelPicker } from "./ModelPicker";
 import type { EditorController } from "./use-editor";
 
 const TABS = [
@@ -63,7 +64,7 @@ export function Inspector({ api }: { api: EditorController }) {
           <span className={`registry registry-${api.registry}`}>{api.registry === "live" ? "REGISTRY LIVE" : api.registry === "offline" ? "REGISTRY LOCAL" : "REGISTRY"}</span>
         </header>
         <p className="meter-cost" data-testid="cost-readout">
-          {formatUsd(api.estimate.costUsd)}
+          {formatUsdRange(api.estimate.costUsdLow, api.estimate.costUsd)}
         </p>
         <p className="meter-sub">
           {formatHms(api.estimate.runtimeSec)} · {api.estimate.peakVramGb} GB RESIDENT · CAP {formatUsd(api.activeCap)}
@@ -73,7 +74,7 @@ export function Inspector({ api }: { api: EditorController }) {
             <div key={gpu.id} className={`gpu-plate ${api.estimate.gpuId === gpu.id ? "is-active" : ""}`}>
               <strong>{gpu.label}</strong>
               <span>{gpu.vramGb} GB</span>
-              <em>{formatUsd(gpu.usdPerSecond)}/s</em>
+              <em>{formatHourlyRange(gpu.usdPerHourLow, gpu.usdPerHourHigh)}</em>
             </div>
           ))}
         </div>
@@ -103,6 +104,8 @@ export function Inspector({ api }: { api: EditorController }) {
         </label>
         <p className="bin-note">{api.daytonaConfigured ? "Live spot key is present on the server." : "No DAYTONA_API_KEY. Dry run stays at $0."}</p>
       </section>
+
+      <ModelPicker api={api} />
 
       <section>
         <header className="panel-title">

@@ -19,6 +19,18 @@ export function formatUsd(amount: number): string {
   return `$${amount.toFixed(4)}`;
 }
 
+export function formatUsdRange(low: number, high: number): string {
+  const left = formatUsd(low);
+  const right = formatUsd(high);
+  return left === right ? left : `${left}–${right}`;
+}
+
+export function formatHourlyRange(low: number, high: number): string {
+  const left = `$${low.toFixed(2)}`;
+  const right = `$${high.toFixed(2)}`;
+  return left === right ? `${left}/hr` : `${left}–${right}/hr`;
+}
+
 export function slugify(name: string): string {
   const slug = name
     .toLowerCase()

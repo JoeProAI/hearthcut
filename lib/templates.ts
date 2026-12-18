@@ -52,7 +52,7 @@ export const TEMPLATES: TemplateDefinition[] = [
   {
     id: "comfy-vfx",
     name: "ComfyUI GPU VFX & Relight Pass",
-    summary: "LTX 2.5 and Wan video-to-video relight on a spot GPU.",
+    summary: "LTX-2.5 generation plus Bernini-R (or Wan VACE) on a spot RTX PRO 6000.",
     aspect: "16:9",
     fps: 30,
     stages: ["ltx-2.5", "comfy-v2v"],
@@ -67,7 +67,7 @@ export const TEMPLATES: TemplateDefinition[] = [
   {
     id: "smooth-upscale",
     name: "60fps Smooth + Upscale Batch",
-    summary: "RIFE interpolation and a 2x upscale on RTX PRO 6000, stepping up a class if VRAM asks.",
+    summary: "RIFE 4.26 or FILM to 60fps, then SeedVR2 or FlashVSR, on RTX PRO 6000.",
     aspect: "16:9",
     fps: 60,
     stages: ["rife", "upscale"],
