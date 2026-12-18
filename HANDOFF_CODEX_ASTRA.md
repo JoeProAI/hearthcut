@@ -79,3 +79,117 @@ Free Crew: unlimited browser edit, preview, 1080 WebM, scripts, and reaction GIF
 2. Direct upload of timeline media to R2 or S3, then pass those URLs into the sandbox. Live jobs currently assume the inputs are already named `inputs/v001.mp4` inside the worker.
 3. WebCodecs MP4 export. The browser export today is MediaRecorder WebM.
 4. Live WebSocket progress from the spot worker. The client currently posts `/api/jobs` and reads the finished record.
+
+## Verified Daytona RTX PRO 6000 Spot Benchmarks (Pass 1 + Pass 2, Dec 18, 2026)
+
+Both passes ran on one NVIDIA RTX PRO 6000 Blackwell Server Edition (97,887 MiB VRAM, driver 595.91.07) from `pytorch/pytorch:2.7.0-cuda12.8-cudnn9-runtime`, `spot=True` verified on creation, 15-min auto-stop, no snapshot. Every sandbox was deleted, and 0 GPU sandboxes were left running.
+
+### Pass 1: finish passes on the Grinch 5.00 s source (720x1280, 30 fps)
+
+Clean run `54407439-ad47-4b7e-8e7a-5fceb8e14e50`: 10.77 min, $0.46 at $2.5507/hr all-in. Whole Pass 1 session: $0.68.
+
+| Pass | Model / tool | Workload | Warm inference | Peak VRAM (`nvidia-smi`) | Warm-box cost (5 s clip) |
+| --- | --- | --- | --- | --- | --- |
+| Reframe | FFmpeg `h264_nvenc` | X Square 1080x1080 blurred sides, loudnorm, grade | 1.48 s | 651 MiB | $0.0010 |
+| 60 fps | RIFE 4.26 (MIT) | 720x1280, 30 -> 60 fps (150 -> 300 frames) | 6.52 s (46.0 fps) | 2,292 MiB | $0.0046 |
+| 2x upscale | SeedVR2 3B fp16 (Apache 2.0) | 720x1280 -> 1440x2560, `batch_size=33` | 436.47 s (7.27 min, 0.34 fps) | 84,772 MiB (84.8 GiB) | $0.3092 |
+| 60 fps on 2K | RIFE 4.26 (MIT) | 1440x2560, 30 -> 60 fps | 13.59 s (22.1 fps) | 5,049 MiB | $0.0096 |
+
+Spot preemption happened once (sandbox `e47df1b9`, 1.80 min, $0.0765). Treat spot runs as retryable and checkpoint stage outputs to object storage.
+
+### Pass 2: Lightricks/LTX-2.5 Distilled bf16
+
+Clean run `6c9bd4ee-3281-4083-b151-44315973388f`: 6.64 min, $0.33 ($0.3263) at $2.9481/hr all-in. Whole Pass 2 session incl. 2 setup fixes: $0.88. Pass 1 + Pass 2 combined: $1.57 against the $3.80 approved cap.
+
+Pipeline: official `ltx_pipelines.distilled.DistilledPipeline`, `offload=none`, native `AUTO_TILING`, `natten` VAE decoder, `uv sync --frozen --extra natten`.
+
+| Stage / Clip | Spec | Wall time | Peak VRAM (`nvidia-smi`) | Warm-box cost |
+| --- | --- | --- | --- | --- |
+| Cold start | Cached base image to shell ready | 1.89 s (75.99 s uncached) | - | amortized |
+| Env setup | `apt` (ffmpeg, git, gcc) + `uv sync --frozen --extra natten` | 53.18 s | - | amortized |
+| Weight pull | 66.2 GiB from HF, 4 threads | 208.63 s (3.48 min) | - | ~$0.17 |
+| Clip 1, 720p | 1280x704, 121 frames (5.04 s @ 24 fps), synced 48 kHz stereo audio | 43.15 s (incl. first VRAM load + Triton JIT) | 40,949 MiB (40.0 GiB) | $0.0353 (~3.5c) |
+| Clip 2, 1080p warm | 1920x1088, 121 frames (5.04 s @ 24 fps), synced 48 kHz stereo audio | 64.03 s | 44,525 MiB (43.5 GiB) | $0.0524 (~5.2c) |
+
+What the numbers say:
+
+- Full bf16 LTX-2.5 with `offload=none` leaves more than 50 GiB of VRAM headroom on a single RTX PRO 6000 (96 GB). No CPU offload and no quantization are needed.
+- A 5 s synced audio-video clip costs 3.5c (720p) to 5.2c (1080p) on a warm box. That is 6x to 10x cheaper than the pre-benchmark estimate range ($0.26 to $2.84).
+- The 3.48 min weight pull is the main overhead. Cache the weights (see the worker architecture below).
+- SeedVR2 2x at 1440x2560 is the slow, costly pass at 7.27 min and $0.31. The Pass 1 report estimates an fp8 build (`seedvr2_ema_3b_fp8_e4m3fn.safetensors`) or a 1080p target would cut time and cost roughly in half. That fp8 option has not been benchmarked yet.
+
+## Breaking Out of the Cookie-Cutter Editor Mold (Priority Redesign Brief for Codex Astra 6.3)
+
+Joe's feedback, Dec 18, 2026: he likes the foundation, but the edit bay currently feels like a cookie-cutter NLE editor. It needs to become a standout, marketable AI-native product. He also said the SeedVR2 upscale difference is hard to notice in the Grinch clip, so the compare view has to show it up close.
+
+Fix this bug first:
+
+- **GPU meter overlap.** At a 1440x900 viewport, the sticky GPU meter overlaps the Export panel until the meter is toggled off. The Export panel must stay fully usable at 1440x900 with the meter on.
+
+Then build these, in this order:
+
+1. **In-place generative canvas tools.** Select any timeline beat, then run one of:
+   - **Retake:** regenerate a bad 2 to 5 s beat with synced audio using LTX-2.5.
+   - **Extend Shot:** image-to-video continuation from the last frame of the selected clip.
+   - **Bridge Cut:** generate the transition between clip A and clip B.
+   Each action shows its credit quote and estimated warm-box cost before launch, and drops the result back into the same beat on the timeline.
+2. **Live 3x zoom-loupe compare viewport.** Inside the preview canvas, an interactive split-wipe plus a 3x detail loupe for SeedVR2 2x, FlashVSR, and RIFE 60 fps jobs, so users see the upgrade quality right away. Keep before and after frame-locked on the same playhead. For RIFE 60 fps, add a slow-motion toggle so the extra frames are visible.
+3. **Tactile film-finishing UX.**
+   - A magnetic story strip plus radial or contextual shot actions, instead of a generic NLE drawer grid.
+   - Instant X Square (1:1), 9:16, and 16:9 safe-zone overlays on the preview.
+   - Reaction GIF polish, with `dollargif.com` described as a darkroom. Do not call DollarGIF AI.
+4. **Proof on the page.** Use the verified benchmark clips (LTX-2.5 720p and 1080p with synced audio, the SeedVR2 and RIFE 60 fps before/after) as the demo media, with the real timings and costs above.
+
+Keep everything under "Daytona spot invariants", "Model registry", and "Stripe" while redesigning. `npm test` and `npm run build` stay the gate.
+
+## Production Daytona Worker & Billing Architecture
+
+### Worker image and weights
+
+- **Persistent volume for weights.** Mount a Daytona volume holding the 66.2 GiB `Lightricks/LTX-2.5` bf16 files, so a job skips the 3.48 min cold download (~$0.17) and per-clip latency stays near 43 s (720p) or 64 s (1080p) on a warm process. Files:
+  - `diffusion_models/ltx-2.5-22b-distilled-transformer-bf16.safetensors` (39.13 GiB)
+  - `text_encoders/gemma4-12b-with-proj-ltx-2.5-bf16.safetensors` (24.46 GiB)
+  - `vae/ltx-2.5-video-vae-bf16.safetensors` (1.37 GiB)
+  - `vae/ltx-2.5-audio-vae-bf16.safetensors` (0.34 GiB)
+  - `latent_upscale_models/ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors` (0.93 GiB)
+  - The weights are gated. The HF license must be accepted before download.
+- **Bake the toolchain into the image.** Put `gcc` and `libc6-dev` in the worker image so Triton JIT compiles on the runtime base, and preinstall `uv sync --frozen --extra natten` from the `Lightricks/LTX-2` repo. Building the image is fine. Launching sandboxes from a snapshot is not.
+
+### Hard guardrails (already in `lib/daytona-runner.ts`, keep them)
+
+- `spot=True` verified by refresh right after creation. If `spot !== true`, delete at once and throw.
+- No snapshot-based GPU launches. Create from an image. `assertNoSnapshot` rejects any `snapshot` field.
+- 15-min auto-stop, verified after `enforceAutoStop(15)`.
+- Sandbox deletion in a `finally` block, including on worker failure.
+- Per-job dollar cap. The hard cap is $5, and `HEARTHCUT_CREDIT_CAP_USD` may only lower it.
+- Retry spot preemptions from the last checkpointed stage instead of restarting the whole job.
+
+### Stripe credit-pack ledger
+
+Replace the `data/billing.json` ledger with a persistent ledger (Postgres or Supabase) that records every webhook grant and every credit spend. Keep grants idempotent on the Checkout session id, and keep the refund when a live launch dies before a sandbox id exists. Live Product, Price, and Payment Link ids below are non-secret reference config on the JoeProAI live account. Never commit a Stripe API key, restricted key, or webhook secret.
+
+| Pack | Price | Credits | Product ID | Price ID | Payment Link ID |
+| --- | --- | --- | --- | --- | --- |
+| Starter | $9 | 50 | `prod_VpldSXkyj1SGb7` | `price_1Uo666G21OXgrh3fLzGoeZNC` | `plink_1Uo66HG21OXgrh3fVql3Ef37` |
+| Studio | $29 | 200 | `prod_Vpld0XahugB1b1` | `price_1Uo668G21OXgrh3fRIokm8I0` | `plink_1Uo66KG21OXgrh3fUfFV7cSy` |
+| Batch | $99 | 800 | `prod_Vpld1QYE7Zu2HN` | `price_1Uo66AG21OXgrh3fQUmKf30h` | `plink_1Uo66PG21OXgrh3ftxncTLSd` |
+
+### Credit pricing schedule
+
+| Tier | Price | Credits |
+| --- | --- | --- |
+| Free Crew | $0 | Unlimited browser editing, plus 3 free GPU starter jobs with the corner `HEARTHCUT` mark |
+| Starter pack | $9 | 50 |
+| Studio pack | $29 | 200 |
+| Batch pack | $99 | 800 |
+
+| GPU job | Credit cost |
+| --- | --- |
+| LTX-2.5 720p, 5 s synced audio-video | 2 cr |
+| LTX-2.5 1080p, 5 s synced audio-video | 3 cr |
+| RIFE 60 fps | 1 cr |
+| SeedVR2 2x | 4 cr |
+
+Current code differs. `lib/billing.ts` prices by band: finish 2 cr, post (RIFE, upscale, matte) 6 cr, generate (LTX-2.5, Wan, Bernini) 12 cr. Moving to the per-job schedule above means changing `BANDS` in `lib/billing.ts` and the matching tests. Do not change live prices or packs without Joe's yes.
+
+Warm-box margin check at Starter rate ($0.18 per credit): LTX-2.5 720p sells for $0.36 against $0.035 compute, 1080p $0.54 against $0.052, RIFE 60 fps $0.18 against $0.005, SeedVR2 2x $0.72 against $0.31. These exclude cold start, setup, and any weight pull on an uncached box.
