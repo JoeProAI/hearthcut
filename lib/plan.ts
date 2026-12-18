@@ -32,13 +32,17 @@ interface Segment {
   grade: Grade;
 }
 
-export function buildPlan(manifest: JobManifest, creditCapUsd = resolveCreditCap(manifest.creditCapUsd)): JobPlan {
+export function buildPlan(
+  manifest: JobManifest,
+  creditCapUsd = resolveCreditCap(manifest.creditCapUsd),
+  options?: { watermark?: boolean },
+): JobPlan {
   const cap = resolveCreditCap(creditCapUsd);
   const stages = manifest.stages;
   const square = stages.includes("square-frame");
   const aspect: AspectId = square ? "1:1" : manifest.aspect;
   const blurFill = square;
-  const size = deliverySize(aspect);
+  const size = scaledSize(deliverySize(aspect), manifest.delivery);
   const outputFps = stages.includes("rife") ? 60 : manifest.fps;
   const { videos, audios } = relayout(manifest.clips);
   const videoDurationSec = videos.reduce((total, clip) => total + durationOf(clip), 0);
@@ -46,8 +50,9 @@ export function buildPlan(manifest: JobManifest, creditCapUsd = resolveCreditCap
   const estimate = estimateJob(videoDurationSec, stages, cap, picks);
   const gpu = gpuById(estimate.gpuId);
   const inputs = buildInputs(videos, audios, manifest.fps);
-  const fileGraph = graphFor("files", videos, audios, manifest, size, blurFill, outputFps, videoDurationSec);
-  const sandboxGraph = graphFor("lavfi", videos, audios, manifest, size, blurFill, outputFps, videoDurationSec);
+  const watermark = options?.watermark === true;
+  const fileGraph = graphFor("files", videos, audios, manifest, size, blurFill, outputFps, videoDurationSec, watermark);
+  const sandboxGraph = graphFor("lavfi", videos, audios, manifest, size, blurFill, outputFps, videoDurationSec, watermark);
   const slug = slugify(manifest.projectName);
   const fileCommands = commandsFor("files", inputs, fileGraph, slug, outputFps, manifest);
   const sandboxCommands = commandsFor("lavfi", inputs, sandboxGraph, slug, outputFps, manifest);
@@ -133,6 +138,7 @@ function graphFor(
   blurFill: boolean,
   outputFps: number,
   videoDurationSec: number,
+  watermark = false,
 ): string {
   const lines: string[] = [];
   const segments = segmentsFor(videos, manifest.beatMarkers, manifest.stages.includes("beat-sync"), mode);
@@ -187,6 +193,13 @@ function graphFor(
   if (manifest.stages.includes("upscale")) {
     lines.push(`[${last}]scale=iw*2:ih*2:flags=lanczos[vu]`);
     last = "vu";
+  }
+  if (watermark) {
+    const mark = Math.max(16, Math.round(size.h * 0.02));
+    lines.push(
+      `[${last}]drawtext=fontfile=${FONT}:text='HEARTHCUT':fontsize=${mark}:fontcolor=0xF5F3EE@0.78:x=w-text_w-28:y=22[mark]`,
+    );
+    last = "mark";
   }
   lines.push(`[${last}]format=yuv420p[vout]`);
   const audio = audioFilters(mode, videos, audios, manifest.stages.includes("loudnorm-mix"), videoDurationSec);
@@ -536,6 +549,11 @@ export function deliverySize(aspect: AspectId): { w: number; h: number } {
   if (aspect === "1:1") return { w: 1080, h: 1080 };
   if (aspect === "9:16") return { w: 1080, h: 1920 };
   return { w: 1920, h: 1080 };
+}
+
+function scaledSize(size: { w: number; h: number }, delivery: JobManifest["delivery"]): { w: number; h: number } {
+  if (delivery !== "2160") return size;
+  return { w: size.w * 2, h: size.h * 2 };
 }
 
 function num(value: number): string {

@@ -66,6 +66,8 @@ export interface JobManifest {
   coverFrame?: boolean;
   creditCapUsd?: number;
   modelPicks?: ModelPicks;
+  /** Cloud delivery. 2160 is a paid-pack unlock. Browser WebM stays 1080. */
+  delivery?: "1080" | "2160";
 }
 
 export interface SandboxResources {
@@ -180,4 +182,9 @@ export interface JobRecord {
   sandboxId?: string;
   logTail?: string;
   workerResult?: unknown;
+  billing?: {
+    mode: "free" | "paid";
+    credits: number;
+    watermark: boolean;
+  };
 }

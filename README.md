@@ -68,6 +68,12 @@ Every default in that table fits one RTX PRO 6000. The meter plans 4K LTX-2.5 on
 
 MMAudio, MatAnyone, GIMM-VFI, and MiniMax H3 are not in this stack.
 
+## Credits
+
+Free Crew keeps the browser timeline, preview, 1080 WebM export, and FFmpeg/Comfy/Daytona script export unlimited. Each workspace also gets 3 cloud starter jobs for FFmpeg and audio, RIFE 4.26, SeedVR2 3B or FlashVSR, and BiRefNet. Those renders carry a corner `HEARTHCUT` mark.
+
+Paid packs are one-time: Starter $9 / 50 credits, Studio $29 / 200 credits, Batch $99 / 800 credits. A job spends 2, 6, or 12 credits. Dry-run stays $0. With `STRIPE_SECRET_KEY` unset, checkout is a local test confirmation and the webhook route stays dark. With the key and `STRIPE_WEBHOOK_SECRET` set, Checkout is a real `mode=payment` session and credits land from the signed webhook, once per session id. The ledger is `data/billing.json`, written by rename so a refresh cannot double-credit.
+
 ## Environment
 
 Copy `.env.example`. All of these are server-only.

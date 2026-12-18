@@ -1,0 +1,266 @@
+import { randomBytes } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import {
+  FREE_STARTER_JOBS,
+  decideSettlement,
+  entitlementsFromPacks,
+  packById,
+  type Entitlements,
+  type JobQuote,
+  type PackId,
+} from "./billing";
+
+export interface LedgerEntry {
+  id: string;
+  at: string;
+  kind: "grant" | "spend" | "starter" | "refund";
+  credits: number;
+  packId?: PackId;
+  sessionId?: string;
+  jobId?: string;
+  note: string;
+}
+
+interface WorkspaceAccount {
+  workspaceId: string;
+  credits: number;
+  freeStarterJobs: number;
+  purchasedPacks: PackId[];
+  ledger: LedgerEntry[];
+}
+
+interface BillingFile {
+  workspaces: Record<string, WorkspaceAccount>;
+  sessions: Record<string, { workspaceId: string; packId: PackId; entryId: string }>;
+  pending: Record<string, { workspaceId: string; packId: PackId }>;
+}
+
+export interface PublicAccount {
+  workspaceId: string;
+  credits: number;
+  freeStarterJobs: number;
+  entitlements: Entitlements;
+  ledger: LedgerEntry[];
+}
+
+const EMPTY: BillingFile = { workspaces: {}, sessions: {}, pending: {} };
+let chain: Promise<void> = Promise.resolve();
+
+function filePath(): string {
+  return process.env.HEARTHCUT_BILLING_FILE || path.join(process.cwd(), "data", "billing.json");
+}
+
+function readFile(): BillingFile {
+  try {
+    const parsed = JSON.parse(readFileSync(filePath(), "utf8")) as Partial<BillingFile>;
+    return {
+      workspaces: parsed.workspaces ?? {},
+      sessions: parsed.sessions ?? {},
+      pending: parsed.pending ?? {},
+    };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return structuredClone(EMPTY);
+    throw error;
+  }
+}
+
+function writeFile(data: BillingFile) {
+  const target = filePath();
+  mkdirSync(path.dirname(target), { recursive: true });
+  const tmp = `${target}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(data));
+  renameSync(tmp, target);
+}
+
+function withLock<T>(fn: () => T): Promise<T> {
+  const run = chain.then(fn);
+  chain = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+function blank(workspaceId: string): WorkspaceAccount {
+  return {
+    workspaceId,
+    credits: 0,
+    freeStarterJobs: FREE_STARTER_JOBS,
+    purchasedPacks: [],
+    ledger: [],
+  };
+}
+
+function accountOf(data: BillingFile, workspaceId: string): WorkspaceAccount {
+  const existing = data.workspaces[workspaceId];
+  if (existing) return existing;
+  const created = blank(workspaceId);
+  data.workspaces[workspaceId] = created;
+  return created;
+}
+
+export function toPublic(account: WorkspaceAccount): PublicAccount {
+  return {
+    workspaceId: account.workspaceId,
+    credits: account.credits,
+    freeStarterJobs: account.freeStarterJobs,
+    entitlements: entitlementsFromPacks(account.purchasedPacks),
+    ledger: account.ledger.slice(-24).reverse(),
+  };
+}
+
+export function readAccount(workspaceId: string): Promise<PublicAccount> {
+  return withLock(() => toPublic(accountOf(readFile(), workspaceId)));
+}
+
+export function grantPack(
+  workspaceId: string,
+  packId: PackId,
+  sessionId: string,
+): Promise<{ account: PublicAccount; replay: boolean }> {
+  return withLock(() => {
+    const data = readFile();
+    const prior = data.sessions[sessionId];
+    if (prior) return { account: toPublic(accountOf(data, prior.workspaceId)), replay: true };
+    const pack = packById(packId);
+    if (!pack) throw new Error("Unknown credit pack.");
+    const account = accountOf(data, workspaceId);
+    const entry: LedgerEntry = {
+      id: randomBytes(8).toString("hex"),
+      at: new Date().toISOString(),
+      kind: "grant",
+      credits: pack.credits,
+      packId,
+      sessionId,
+      note: `${pack.name} · $${pack.priceUsd}`,
+    };
+    account.credits += pack.credits;
+    if (!account.purchasedPacks.includes(packId)) account.purchasedPacks.push(packId);
+    account.ledger.push(entry);
+    data.sessions[sessionId] = { workspaceId, packId, entryId: entry.id };
+    delete data.pending[sessionId];
+    writeFile(data);
+    return { account: toPublic(account), replay: false };
+  });
+}
+
+export function openTestCheckout(workspaceId: string, packId: PackId): Promise<{ sessionId: string; packId: PackId }> {
+  return withLock(() => {
+    const pack = packById(packId);
+    if (!pack) throw new Error("Unknown credit pack.");
+    const data = readFile();
+    const sessionId = `cs_test_${randomBytes(8).toString("hex")}`;
+    data.pending[sessionId] = { workspaceId, packId };
+    accountOf(data, workspaceId);
+    writeFile(data);
+    return { sessionId, packId };
+  });
+}
+
+export function confirmTestCheckout(
+  workspaceId: string,
+  sessionId: string,
+): Promise<{ account: PublicAccount; replay: boolean }> {
+  return withLock(() => {
+    const data = readFile();
+    const pending = data.pending[sessionId];
+    const granted = data.sessions[sessionId];
+    if (!pending && granted) {
+      if (granted.workspaceId !== workspaceId) throw new Error("Checkout session belongs to another bay.");
+      return { account: toPublic(accountOf(data, workspaceId)), replay: true };
+    }
+    if (!pending || pending.workspaceId !== workspaceId) throw new Error("Test checkout session was not found.");
+    const pack = packById(pending.packId);
+    if (!pack) throw new Error("Unknown credit pack.");
+    const account = accountOf(data, workspaceId);
+    const entry: LedgerEntry = {
+      id: randomBytes(8).toString("hex"),
+      at: new Date().toISOString(),
+      kind: "grant",
+      credits: pack.credits,
+      packId: pack.id,
+      sessionId,
+      note: `${pack.name} · test checkout`,
+    };
+    account.credits += pack.credits;
+    if (!account.purchasedPacks.includes(pack.id)) account.purchasedPacks.push(pack.id);
+    account.ledger.push(entry);
+    data.sessions[sessionId] = { workspaceId, packId: pack.id, entryId: entry.id };
+    delete data.pending[sessionId];
+    writeFile(data);
+    return { account: toPublic(account), replay: false };
+  });
+}
+
+export function commitLiveJob(
+  workspaceId: string,
+  quote: JobQuote,
+  jobId: string,
+): Promise<{ ok: true; mode: "free" | "paid"; credits: number; watermark: boolean; replay: boolean } | { ok: false; error: string }> {
+  return withLock(() => {
+    const data = readFile();
+    const account = accountOf(data, workspaceId);
+    const existing = account.ledger.find((entry) => entry.jobId === jobId && (entry.kind === "spend" || entry.kind === "starter"));
+    if (existing && !account.ledger.some((entry) => entry.jobId === jobId && entry.kind === "refund")) {
+      return {
+        ok: true as const,
+        mode: existing.kind === "starter" ? ("free" as const) : ("paid" as const),
+        credits: existing.kind === "starter" ? 0 : Math.abs(existing.credits),
+        watermark: existing.kind === "starter",
+        replay: true,
+      };
+    }
+    const decision = decideSettlement(quote, {
+      credits: account.credits,
+      freeStarterJobs: account.freeStarterJobs,
+      entitlements: entitlementsFromPacks(account.purchasedPacks),
+    });
+    if (!decision.ok) return decision;
+    if (decision.mode === "free") {
+      account.freeStarterJobs -= 1;
+      account.ledger.push({
+        id: randomBytes(8).toString("hex"),
+        at: new Date().toISOString(),
+        kind: "starter",
+        credits: 0,
+        jobId,
+        note: "Free Crew starter job",
+      });
+    } else {
+      account.credits -= decision.credits;
+      account.ledger.push({
+        id: randomBytes(8).toString("hex"),
+        at: new Date().toISOString(),
+        kind: "spend",
+        credits: -decision.credits,
+        jobId,
+        note: `${quote.label} · ${decision.credits} credits`,
+      });
+    }
+    writeFile(data);
+    return { ok: true, mode: decision.mode, credits: decision.credits, watermark: decision.watermark, replay: false };
+  });
+}
+
+export function refundLiveJob(workspaceId: string, jobId: string): Promise<void> {
+  return withLock(() => {
+    const data = readFile();
+    const account = data.workspaces[workspaceId];
+    if (!account) return;
+    if (account.ledger.some((entry) => entry.jobId === jobId && entry.kind === "refund")) return;
+    const spent = account.ledger.find((entry) => entry.jobId === jobId && (entry.kind === "spend" || entry.kind === "starter"));
+    if (!spent) return;
+    if (spent.kind === "starter") account.freeStarterJobs += 1;
+    else account.credits += Math.abs(spent.credits);
+    account.ledger.push({
+      id: randomBytes(8).toString("hex"),
+      at: new Date().toISOString(),
+      kind: "refund",
+      credits: Math.abs(spent.credits),
+      jobId,
+      note: "Spot launch did not start. Credits returned.",
+    });
+    writeFile(data);
+  });
+}

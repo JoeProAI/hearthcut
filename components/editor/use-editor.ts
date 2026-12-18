@@ -5,6 +5,7 @@ import { paintFramed, paintIdle } from "@/engine/frame";
 import { paintRecipe } from "@/engine/recipes";
 import type { RecipeId } from "@/engine/recipes";
 import { detectBeats, waveformPeaks } from "@/lib/beats";
+import { quoteJob, type CreditPack, type Entitlements, type JobQuote } from "@/lib/billing";
 import { estimateJob } from "@/lib/estimate";
 import { deliverySize } from "@/lib/plan";
 import { DEFAULT_MODEL_PICKS, STAGES } from "@/lib/models";
@@ -41,6 +42,22 @@ interface Transport {
 }
 
 const INITIAL_STAGES = STAGES.map((stage) => ({ id: stage.id, enabled: false }));
+
+export interface CreditView {
+  credits: number;
+  freeStarterJobs: number;
+  entitlements: Entitlements;
+  stripe: boolean;
+  packs: CreditPack[];
+  ledger: { id: string; kind: string; credits: number; note: string; at: string }[];
+}
+
+export interface TestCheckout {
+  sessionId: string;
+  packName: string;
+  priceUsd: number;
+  credits: number;
+}
 
 function typingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -95,6 +112,13 @@ export function useEditor() {
   const [capOverride, setCapOverride] = useState<number | null>(null);
   const [meter, setMeter] = useState(0);
   const [modelPicks, setModelPicks] = useState<ModelPicks>(DEFAULT_MODEL_PICKS);
+  const [delivery, setDelivery] = useState<"1080" | "2160">("1080");
+  const [batchJob, setBatchJob] = useState(false);
+  const [comfyImport, setComfyImport] = useState("");
+  const [creditsOpen, setCreditsOpen] = useState(false);
+  const [creditView, setCreditView] = useState<CreditView | null>(null);
+  const [testCheckout, setTestCheckout] = useState<TestCheckout | null>(null);
+  const [ownerOpen, setOwnerOpen] = useState(false);
 
   const transport = useRef<Transport>({ time: 0, playing: false, rate: 1 });
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -138,6 +162,10 @@ export function useEditor() {
   const estimate = useMemo(
     () => estimateJob(videoDuration, enabledStages, activeCap, modelPicks),
     [videoDuration, enabledStages, activeCap, modelPicks],
+  );
+  const quote: JobQuote = useMemo(
+    () => quoteJob({ stages: enabledStages, picks: modelPicks, delivery }),
+    [enabledStages, modelPicks, delivery],
   );
 
   function fonts() {
@@ -585,6 +613,7 @@ export function useEditor() {
       coverFrame,
       creditCapUsd: activeCap,
       modelPicks,
+      delivery,
     };
   }
 
@@ -617,7 +646,12 @@ export function useEditor() {
       const response = await fetch("/api/jobs", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ mode, manifest: manifest() }),
+        body: JSON.stringify({
+          mode,
+          manifest: manifest(),
+          batch: batchJob,
+          comfyImport: comfyImport.trim() || undefined,
+        }),
       });
       const payload = (await response.json()) as JobRecord & { error?: string };
       if (payload.plan) setJob(payload);
@@ -625,7 +659,12 @@ export function useEditor() {
         setJobError(payload.error || "JOB REJECTED");
         setStatus(payload.error || "JOB REJECTED");
       } else {
-        setStatus(mode === "dry-run" ? "DRY RUN LOCKED · $0" : "SPOT RUN COMPLETE");
+        const billing = payload.billing;
+        if (mode === "dry-run") setStatus("DRY RUN LOCKED · $0");
+        else if (billing?.mode === "free") setStatus("FREE CREW PASS · CORNER MARK ON");
+        else if (billing) setStatus(`${billing.credits} CREDITS SPENT`);
+        else setStatus("SPOT RUN COMPLETE");
+        if (mode === "live") void refreshCredits();
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : "JOB REQUEST FAILED";
@@ -865,6 +904,25 @@ export function useEditor() {
     };
   }, []);
 
+  async function refreshCredits() {
+    try {
+      const response = await fetch("/api/credits");
+      if (!response.ok) return;
+      setCreditView((await response.json()) as CreditView);
+    } catch {
+      setCreditView(null);
+    }
+  }
+
+  useEffect(() => {
+    void refreshCredits();
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("checkout") === "success" || params.get("checkout") === "cancel") {
+      setCreditsOpen(true);
+      setStatus(params.get("checkout") === "success" ? "CHECKOUT RETURNED · CREDITS LAND ON THE WEBHOOK" : "CHECKOUT CANCELLED");
+    }
+  }, []);
+
   useEffect(() => {
     const owned = videos.current;
     const stored = buffers.current;
@@ -922,6 +980,81 @@ export function useEditor() {
     setCapOverride,
     meter,
     estimate,
+    quote,
+    delivery,
+    setDelivery,
+    batchJob,
+    setBatchJob,
+    comfyImport,
+    setComfyImport,
+    creditsOpen,
+    setCreditsOpen,
+    creditView,
+    testCheckout,
+    ownerOpen,
+    setOwnerOpen,
+    async buyPack(packId: string) {
+      setBusy("job");
+      try {
+        const response = await fetch("/api/checkout", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ packId }),
+        });
+        const payload = (await response.json()) as {
+          error?: string;
+          mode?: string;
+          url?: string;
+          sessionId?: string;
+          pack?: CreditPack;
+        };
+        if (!response.ok || payload.error) {
+          setStatus(payload.error || "CHECKOUT FAILED");
+          return;
+        }
+        if (payload.mode === "live" && payload.url) {
+          window.location.href = payload.url;
+          return;
+        }
+        if (payload.sessionId && payload.pack) {
+          setTestCheckout({
+            sessionId: payload.sessionId,
+            packName: payload.pack.name,
+            priceUsd: payload.pack.priceUsd,
+            credits: payload.pack.credits,
+          });
+          setCreditsOpen(true);
+        }
+      } catch (error) {
+        setStatus(error instanceof Error ? error.message : "CHECKOUT FAILED");
+      } finally {
+        setBusy(null);
+      }
+    },
+    async confirmTestPack() {
+      if (!testCheckout) return;
+      setBusy("job");
+      try {
+        const response = await fetch("/api/checkout", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ confirm: true, sessionId: testCheckout.sessionId }),
+        });
+        const payload = (await response.json()) as { error?: string; account?: CreditView };
+        if (!response.ok || payload.error) {
+          setStatus(payload.error || "TEST CHECKOUT FAILED");
+          return;
+        }
+        if (payload.account) setCreditView((current) => ({ ...(current ?? payload.account!), ...payload.account!, stripe: current?.stripe ?? false, packs: current?.packs ?? [] }));
+        setTestCheckout(null);
+        setStatus("TEST PACK LANDED · $0 CHARGED");
+        await refreshCredits();
+      } catch (error) {
+        setStatus(error instanceof Error ? error.message : "TEST CHECKOUT FAILED");
+      } finally {
+        setBusy(null);
+      }
+    },
     modelPicks,
     setModelPick(role: Exclude<keyof ModelPicks, "icLoras">, id: string) {
       setModelPicks((current) => ({ ...current, [role]: id }));

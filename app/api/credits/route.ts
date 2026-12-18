@@ -1,0 +1,18 @@
+import { CREDIT_PACKS } from "@/lib/billing";
+import { readAccount } from "@/lib/billing-store";
+import { workspaceIdFrom } from "@/lib/workspace";
+import { NextResponse } from "next/server";
+
+export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
+
+export async function GET(request: Request) {
+  const workspace = await workspaceIdFrom(request);
+  if ("error" in workspace) return NextResponse.json({ error: workspace.error }, { status: 401 });
+  const account = await readAccount(workspace.id);
+  return NextResponse.json({
+    ...account,
+    packs: CREDIT_PACKS,
+    stripe: Boolean(process.env.STRIPE_SECRET_KEY),
+  });
+}

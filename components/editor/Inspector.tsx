@@ -1,5 +1,6 @@
 "use client";
 
+import { cashMultiple, creditPriceUsd } from "@/lib/billing";
 import { formatHms, formatHourlyRange, formatUsd, formatUsdRange } from "@/lib/format";
 import { GPU_CLASSES, STAGES } from "@/lib/models";
 import { TEMPLATES } from "@/lib/templates";
@@ -61,8 +62,14 @@ export function Inspector({ api }: { api: EditorController }) {
       <section className="meter" data-testid="gpu-meter">
         <header className="panel-title">
           <span>DAYTONA SPOT METER</span>
-          <span className={`registry registry-${api.registry}`}>{api.registry === "live" ? "REGISTRY LIVE" : api.registry === "offline" ? "REGISTRY LOCAL" : "REGISTRY"}</span>
+          <span className="meter-tools">
+            <button type="button" className={`owner-toggle ${api.ownerOpen ? "is-on" : ""}`} onClick={() => api.setOwnerOpen(!api.ownerOpen)}>
+              OWNER
+            </button>
+            <span className={`registry registry-${api.registry}`}>{api.registry === "live" ? "REGISTRY LIVE" : api.registry === "offline" ? "REGISTRY LOCAL" : "REGISTRY"}</span>
+          </span>
         </header>
+        {api.ownerOpen ? <OwnerMath api={api} /> : null}
         <p className="meter-cost" data-testid="cost-readout">
           {formatUsdRange(api.estimate.costUsdLow, api.estimate.costUsd)}
         </p>
@@ -221,6 +228,37 @@ function Slider({
       </span>
       <input type="range" min={min} max={max} step={step} value={value} onChange={(event) => onChange(Number(event.target.value))} />
     </label>
+  );
+}
+
+function formatMultiple(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) return "—";
+  return `${value.toFixed(1)}×`;
+}
+
+function OwnerMath({ api }: { api: EditorController }) {
+  const freeNow = api.quote.freeEligible && (api.creditView?.freeStarterJobs ?? 0) > 0;
+  const revenue = freeNow ? 0 : creditPriceUsd(api.quote.credits);
+  const lowReturn = cashMultiple(revenue, api.estimate.costUsd);
+  const highReturn = cashMultiple(revenue, api.estimate.costUsdLow);
+  return (
+    <dl className="owner-math">
+      <div>
+        <dt>SPOT</dt>
+        <dd>{formatUsdRange(api.estimate.costUsdLow, api.estimate.costUsd)}</dd>
+      </div>
+      <div>
+        <dt>CREW PRICE</dt>
+        <dd>
+          {freeNow ? "FREE CREW · $0" : `${api.quote.credits} CR · ${formatUsd(revenue)}`}
+        </dd>
+      </div>
+      <div>
+        <dt>RETURN</dt>
+        <dd>{freeNow ? "Spot cost, no revenue" : `${formatMultiple(lowReturn)}–${formatMultiple(highReturn)}`}</dd>
+      </div>
+      <p>Starter rate is $9 / 50 credits. Catalog spot for this band is {formatUsd(api.quote.spotLowUsd)}–{formatUsd(api.quote.spotHighUsd)}.</p>
+    </dl>
   );
 }
 

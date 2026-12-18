@@ -37,6 +37,8 @@ export function validateManifest(input: unknown): { ok: true; manifest: JobManif
   }
   const picks = assertKnownPicks(body.modelPicks);
   if ("error" in picks) return fail(picks.error);
+  const delivery = body.delivery === undefined ? "1080" : body.delivery;
+  if (delivery !== "1080" && delivery !== "2160") return fail("Delivery must be 1080 or 2160.");
   return {
     ok: true,
     manifest: {
@@ -51,6 +53,7 @@ export function validateManifest(input: unknown): { ok: true; manifest: JobManif
       coverFrame: body.coverFrame === true,
       creditCapUsd: typeof creditCapUsd === "number" ? creditCapUsd : undefined,
       modelPicks: picks.picks,
+      delivery,
     },
   };
 }

@@ -5,6 +5,7 @@ import type { AspectId } from "@/lib/types";
 
 const ASPECTS: AspectId[] = ["1:1", "9:16", "16:9"];
 import { ChevronLeft, ChevronRight, Pause, Play, Scissors, Trash2 } from "lucide-react";
+import { CreditsDrawer } from "./CreditsDrawer";
 import { Inspector } from "./Inspector";
 import { Mark } from "./Mark";
 import { MediaBin } from "./MediaBin";
@@ -101,6 +102,10 @@ export function Editor() {
               <Trash2 size={16} strokeWidth={1.75} />
               LIFT
             </button>
+            <button type="button" className="credits-pill" onClick={() => api.setCreditsOpen(!api.creditsOpen)} data-testid="credits-pill">
+              <span>CREW {api.creditView?.freeStarterJobs ?? 3}</span>
+              <span>{api.creditView?.credits ?? 0} CR</span>
+            </button>
             <span className="transport-code">{formatTimecode(api.time)}</span>
             <span className="transport-rate">{api.rate < 0 ? `REVERSE ${Math.abs(api.rate)}X` : api.rate === 1 ? "1X" : `${api.rate}X`}</span>
           </div>
@@ -115,6 +120,7 @@ export function Editor() {
           {api.status}
         </p>
       </section>
+      <CreditsDrawer api={api} />
       <div ref={api.sinkRef} className="media-sink" />
     </div>
   );

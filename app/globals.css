@@ -226,6 +226,201 @@ button:disabled {
   gap: 8px;
 }
 
+.credits-pill {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--volt);
+  background: var(--well);
+  color: var(--volt);
+  font-family: var(--font-mono), "JetBrains Mono", monospace;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+}
+
+.credits-pill span:last-child {
+  color: var(--cyan);
+}
+
+.credits-drawer {
+  position: fixed;
+  top: 72px;
+  right: 12px;
+  z-index: 20;
+  width: min(380px, calc(100vw - 24px));
+  max-height: calc(100dvh - 88px);
+  overflow: auto;
+  padding: 14px;
+  background: var(--deck);
+  border: 1px solid var(--rec);
+  box-shadow: -16px 0 40px rgba(7, 6, 10, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.credits-kicker {
+  margin: 0;
+  color: var(--volt);
+  font-family: var(--font-mono), "JetBrains Mono", monospace;
+  letter-spacing: 0.12em;
+  font-size: 11px;
+}
+
+.credits-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.credits-compare div {
+  background: var(--lift);
+  border: 1px solid var(--line);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.credits-compare strong {
+  font-family: var(--font-display), "Bricolage Grotesque", sans-serif;
+  letter-spacing: 0.06em;
+}
+
+.pack-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pack-card {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  text-align: left;
+  background: var(--lift);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  padding: 10px;
+}
+
+.pack-card em {
+  color: var(--volt);
+  font-family: var(--font-mono), "JetBrains Mono", monospace;
+  font-style: normal;
+}
+
+.pack-card small,
+.pack-card span {
+  grid-column: 1 / -1;
+  color: var(--mute);
+}
+
+.pack-card:hover:not(:disabled) {
+  border-color: var(--cyan);
+}
+
+.test-checkout,
+.unlocks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--line);
+  padding: 10px;
+}
+
+.test-checkout {
+  border-color: var(--rec);
+}
+
+.unlocks textarea,
+.field textarea {
+  background: var(--well);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  min-height: 72px;
+  padding: 8px;
+  font-family: var(--font-mono), "JetBrains Mono", monospace;
+  font-size: 12px;
+}
+
+.ledger {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ledger li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.ledger em {
+  color: var(--cyan);
+  font-style: normal;
+  font-family: var(--font-mono), "JetBrains Mono", monospace;
+}
+
+.meter-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.owner-toggle {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--mute);
+  min-height: 22px;
+  padding: 0 6px;
+  letter-spacing: 0.12em;
+  font-size: 10px;
+}
+
+.owner-toggle.is-on {
+  border-color: var(--volt);
+  color: var(--chassis);
+  background: var(--volt);
+}
+
+.owner-math {
+  margin: 8px 0 0;
+  display: grid;
+  gap: 4px;
+}
+
+.owner-math div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--font-mono), "JetBrains Mono", monospace;
+  font-size: 12px;
+}
+
+.owner-math dt {
+  color: var(--mute);
+}
+
+.owner-math dd {
+  margin: 0;
+  color: var(--ink);
+}
+
+.owner-math p {
+  margin: 4px 0 0;
+  color: var(--mute);
+  font-size: 12px;
+}
+
 .btn-rec {
   background: var(--rec);
   color: var(--chassis);
@@ -1124,6 +1319,12 @@ button:disabled {
 
   .timeline-dock {
     overflow-x: auto;
+  }
+
+  .credits-drawer {
+    top: auto;
+    bottom: 12px;
+    max-height: 46dvh;
   }
 
   .brand-name {
