@@ -247,3 +247,82 @@ For contrast, HearthCut today uses a warm plum chassis (`--chassis #110e14`, `--
 ### Hard brand rule
 
 Never market `dollargif.com` itself as "AI". Keep DollarGIF's film-lab / darkroom positioning pure. GPU compute, LTX-2.5, and SeedVR2 branding stay strictly on the `studio.dollargif.com` video-studio side. Observed fact for context: the live DollarGIF site already has a page at `/ai-gif-generator` titled "AI GIF Generator From a Text Prompt | dollargif". Leave it as is under the keep-original rule, and flag it to Joe rather than editing it.
+
+## Meta Model API: Muse Video 2.0 & Muse Image 2.0 (BYOK + Hosted Pro Tier)
+
+Approved by Joe, Dec 18, 2026. Muse is an optional second generator. It does not replace the default engine.
+
+### Provider choice
+
+Use Meta direct through the Meta Model API (`https://api.meta.ai/v1`, keys from `dev.meta.ai`), not OpenRouter.
+
+- OpenRouter charges a 5.5% fee ($0.80 minimum) on card credit purchases (OpenRouter FAQ, checked Dec 18, 2026).
+- Direct access gives the full `muse-video-2.0` parameter set: `reference_images`, `reference_videos`, `reference_audios`, `previous_video`, `ratio`, `duration`, `safety_identifier`.
+- It leaves Joe's OpenRouter balance alone.
+
+Video calls go over plain HTTP JSON. Meta's docs say the OpenAI SDK's `videos.create` sends multipart form data, which `POST /v1/videos` rejects. Image calls work with the OpenAI SDK pointed at `https://api.meta.ai/v1`.
+
+### Verified specs and pricing (Meta docs, checked Dec 18, 2026)
+
+Sources: `https://dev.meta.ai/docs/pricing-rate-limits`, `https://dev.meta.ai/docs/muse-video`, `https://dev.meta.ai/docs/muse-image`.
+
+| Model | Spec | List price |
+| --- | --- | --- |
+| `muse-video-2.0` | One clip per request, 4 to 30 s (default 10), with synced audio. Ratios `16:9` (default), `9:16`, `4:3`, `3:4`, `1:1`, `21:9`. `resolution` is `720p`, the only value. Up to 20 `reference_images`, 5 `reference_videos`, 5 `reference_audios`. `previous_video` continues a clip from its last frame. Output MP4, H.264 24 fps, AAC audio. Renders usually take 1 to 4 minutes. Finished videos are deleted after 30 days, so copy them to HearthCut storage right away. | $0.08 per second of generated video, plus $0.08 per second of input video (`reference_videos` to edit, or `previous_video` to continue). Audio track and reference images included. |
+| `muse-image-2.0` | Generate (`/v1/images/generations`) or edit and combine up to 10 input images (`/v1/images/edits`). 1 to 10 images per request. Any ratio from 1:4 to 4:1, 262,144 to 4,608,000 pixels (up to 2144x2144 square, about 2848x1600 at 16:9). Output webp, png, or jpeg as base64. | $0.01 per image returned |
+
+Notes for Astra:
+
+- **Input video rules.** Input clips must be MP4 or MOV, exactly one of the 720p output sizes, exactly 24 fps, with no rotation metadata. Each input clip is at least 4 s, and all input video in one request totals at most 30 s. Convert with FFmpeg before sending, for example `ffmpeg -i in.mov -vf "scale=1280:720,fps=24" out.mp4`.
+- **"2K" for images.** Meta's docs do not use the label "2K". They give the pixel range above, which covers 2K-class sizes such as 2048x1152. Offer sizes inside that range.
+- **Safety.** Meta blocks A-list celebrities, national politicians, and iconic studio characters, and always blocks sexual content involving minors and similar policy violations. A blocked render ends as `status: "failed"` with `content_policy_violation`. Show that error plainly. Send `safety_identifier` as a hash of the HearthCut workspace id, never a name or email.
+
+### Two-phase rollout with zero cash risk
+
+**Default engine stays Daytona RTX PRO 6000 with `Lightricks/LTX-2.5`.** Measured warm-box cost is $0.0353 per 5 s 720p clip and $0.0524 per 5 s 1080p clip, paid in prepaid Daytona credits, so $0 cash. At 2 credits (720p) and 3 credits (1080p), credit revenue margin against that compute runs about 85% to 90% across the packs. This is how Joe's roughly $16.4k Daytona credit bank turns into Stripe cash.
+
+**Phase 1, ship on day 1: BYOK mode, $0 cash risk.**
+
+- The user pastes their own `dev.meta.ai` API key.
+- By default the key lives only in session memory in the browser and is sent per request in a header to the server route that calls Meta. Add a **Clear Key** button.
+- Never log the key, never write it to the ledger, the job record, analytics, or error reports, and never store it in a plaintext database. If a later "remember my key" option is added, it needs encryption and Joe's yes.
+- The user generates 720p multi-reference clips with `muse-video-2.0` or keyframes with `muse-image-2.0` on their own Meta bill.
+- They then spend HearthCut Daytona credits on SeedVR2 1440p upscale, RIFE 60 fps, and export, including the Reaction GIF and the DollarGIF handoff.
+
+**Phase 2, hosted Muse Pro tier, off by default.**
+
+- Behind `ENABLE_HOSTED_MUSE=false`. Keep it false until Stripe cash funds a Meta API balance and Joe turns it on.
+- `muse-video-2.0`: 1 credit per billed second, where billed seconds = `output_seconds + input_video_seconds`, mirroring Meta's two-sided meter.
+- `muse-image-2.0`: 1 credit per 5 images, rounded up.
+
+| Hosted Muse job | Meta cash cost | Credits | At Starter $0.18/cr | At Studio $0.145/cr | At Batch $0.12375/cr |
+| --- | --- | --- | --- | --- | --- |
+| 5 s clip, no input video | $0.40 | 5 | $0.90 (56% margin) | $0.725 (45% margin) | $0.619 (35% margin) |
+| 5 s edit with a 5 s reference video | $0.80 | 10 | $1.80 (56%) | $1.45 (45%) | $1.24 (35%) |
+| 5 images | $0.05 | 1 | $0.18 | $0.145 | $0.124 |
+
+The 45% to 55% cash margin holds for Starter and Studio. The Batch pack is thinner at about 35%, so check it before turning the flag on.
+
+### UI and safety details for Astra
+
+- **Model selector** in the Generate / Retake panel:
+  - `LTX-2.5 Daytona GPU [Default]`
+  - `Muse Video 2.0 [20-Ref Consistency · BYOK / Pro]`
+  - Keyframe option: `Muse Image 2.0 · 2K Multi-Ref`
+  - Show the Pro label only when `ENABLE_HOSTED_MUSE` is true. Otherwise Muse options are BYOK only, and prompt for the key if none is set.
+- **Pre-submit cost meter.** Before submit, show output seconds, input video seconds, and billed seconds (`output_seconds + input_video_seconds`) whenever a reference video or a clip to continue is attached. In BYOK mode show the Meta dollar estimate at $0.08 per billed second. In hosted mode show the credits. Image jobs show image count and the $0.01 per image estimate.
+- **Keys and brand.** Never leak or log BYOK keys. Keep the `dollargif.com` apex untouched, and keep Muse branding on `studio.dollargif.com` only.
+
+## Handoff readiness for Codex Astra 6.3
+
+All items below are in this document:
+
+- [x] Architecture, commands, Daytona spot invariants, model registry, Stripe rules, Reaction GIF and DollarGIF notes.
+- [x] Verified Daytona RTX PRO 6000 spot benchmarks, Pass 1 (FFmpeg NVENC, RIFE 4.26, SeedVR2) and Pass 2 (LTX-2.5 720p and 1080p).
+- [x] Redesign brief to move past the cookie-cutter editor, including the 1440x900 GPU meter overlap fix.
+- [x] Production Daytona worker and billing architecture: weight volume, image toolchain, guardrails, Stripe ledger.
+- [x] Stripe live pack Product, Price, and Payment Link IDs (non-secret reference config), plus the credit pricing schedule and the note that `lib/billing.ts` still prices by band.
+- [x] DollarGIF cinema-style unification on `studio.dollargif.com`, with the apex kept as is.
+- [x] Meta Model API Muse Video 2.0 and Muse Image 2.0 spec: BYOK on day 1, hosted Pro behind `ENABLE_HOSTED_MUSE=false`.
+
+Open items that need Joe's yes before anyone acts: adding the `studio.dollargif.com` DNS record and Vercel domain, changing live prices or the credit bands, and turning on `ENABLE_HOSTED_MUSE`.
