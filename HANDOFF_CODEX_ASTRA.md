@@ -193,3 +193,57 @@ Replace the `data/billing.json` ledger with a persistent ledger (Postgres or Sup
 Current code differs. `lib/billing.ts` prices by band: finish 2 cr, post (RIFE, upscale, matte) 6 cr, generate (LTX-2.5, Wan, Bernini) 12 cr. Moving to the per-job schedule above means changing `BANDS` in `lib/billing.ts` and the matching tests. Do not change live prices or packs without Joe's yes.
 
 Warm-box margin check at Starter rate ($0.18 per credit): LTX-2.5 720p sells for $0.36 against $0.035 compute, 1080p $0.54 against $0.052, RIFE 60 fps $0.18 against $0.005, SeedVR2 2x $0.72 against $0.31. These exclude cold start, setup, and any weight pull on an uncached box.
+
+## Domain & Unified Brand Architecture (`dollargif.com`)
+
+Joe's decision, Dec 18, 2026: "Let's do it on dollargif.com see if we can uniform the two keeping the original as is."
+
+### Where HearthCut lives
+
+- **Zero new domain spend.** HearthCut lives on `studio.dollargif.com`. DNS for `dollargif.com` is on Cloudflare (nameservers `corey.ns.cloudflare.com`, `maya.ns.cloudflare.com`), and the apex and `www` resolve to `76.76.21.21` and are served by Vercel (`server: Vercel`). Both are already wired for `dollargif.com`.
+- **Current state, checked Dec 18, 2026:** `studio.dollargif.com` has no DNS record yet (NXDOMAIN). Standing it up means adding one Cloudflare DNS record for `studio` and attaching the subdomain to the HearthCut Vercel project. Adding a domain to Vercel or changing DNS needs Joe's yes first. Do not buy a domain.
+- **Keep the original `dollargif.com` completely intact.** Do not alter, break, redeploy, or overwrite the existing DollarGIF storefront at the apex or `www`. Do not add links to the DollarGIF site itself as part of this work. The only new DNS record allowed is `studio`.
+
+### Live `dollargif.com` design tokens (read from the live HTML and CSS, Dec 18, 2026)
+
+The live site is a small movie theater, not a lab bench. The header is a lit white marquee with a row of bulbs under it. The hero is a cinema screen framed by royal-blue velvet curtains, with a projector beam, dust motes, and seats. Pages are labeled as screens ("Screen 1 / Now running", an "ON AIR" split-flap board, "Screen 2", "Screen 3 / GIF library", "Screen 4 / GIF API for agents"). The hero copy reads "dollargif / two doors", "Make it free. Make it move."
+
+| Token | Value | Use on the live site |
+| --- | --- | --- |
+| `--color-room` | `#03040a` | Page background, also `theme-color` |
+| `--color-base` | `#080a16` | Base surface |
+| `--color-tray` / `--color-tray-up` | `#0a0d22` / `#111633` | Raised surfaces |
+| `--color-tile` | `#0a0c19` | Split-flap tile, marquee text |
+| `--color-line` | `#2c3693` | Borders and rules |
+| `--color-field` | `#6a76c4` | Nav button borders |
+| `--color-paper` | `#dfe5fc` | Body text |
+| `--color-muted` | `#aab5ea` | Secondary text |
+| `--color-safe` / `--color-fixed` | `#9fe8ff` | Accent cyan (also the "$" in the favicon) |
+| `--color-warn` | `#ff4f7a` | Warnings |
+| `--color-velvet-0/1/2` | `#05083e` / `#1424b8` / `#3d4fff` | Curtain stripes, "gif" in the wordmark, favicon background |
+| `--color-marquee` / edge | `#f3f6ff` / `#dde4f7` | White marquee header gradient |
+| `--color-bulb` | `#bcd2ff` | Marquee bulbs |
+| `--color-curtain-pink` / hi | `#ff3c5a` / `#ff788c` | Accent |
+| `--color-curtain-cyan` / hi | `#3cdcc8` / `#8cffe6` | Accent |
+| `color-scheme` | `dark` | |
+
+Typography: display is **Big Shoulders** (weights 300 to 900, the wordmark is 900), body is **Instrument Sans** (400 to 700), and labels and nav are **IBM Plex Mono** (600, uppercase, `letter-spacing: .14em`). Anton is declared in the CSS but not used on the home page. Type scale: label 11px, meta 13px, body 15px, lede 17px, title card `clamp(40px, 5.6vw, 88px)`. Motion easing is `cubic-bezier(.2, .7, .1, 1)`.
+
+Top-level structure:
+- **Header marquee:** wordmark `dollar` + `gif` (left), "Screen 1 / Now running" ON AIR board (center), nav (right): Free maker (`/free`), Library (`/library`), Make one (`/#maker`), Your GIFs (`/mine`), Rules (`/terms`).
+- **Home:** cinema hero with a Still / Run split-seam sample, then two doors (Screen 2 free maker, Screen 1 "Make one move", 5 for $5), the three-unit maker (Source, Describe the style, Print it), "Tonight / Double feature" still-versus-motion samples, "What comes back", and "Booth questions".
+- **Footer:** Screen 1 / $1 lab, Screen 3 / GIF library, Screen 2 / Free maker, Your GIFs, House rules and refunds, Screen 4 / GIF API for agents, plus the SEO pages (video to GIF, add text, meme, words, photo). Sign-off line: "Six seconds. 480 wide. One palette per clip, encoded here."
+- Title: "Free GIF Maker & Custom GIFs | dollargif". Packs: 5 for $5, 12 for $10, 30 for $20.
+
+For contrast, HearthCut today uses a warm plum chassis (`--chassis #110e14`, `--deck #1b1621`, `--volt #c8ff2e`, `--rec #f03e2f`) with Bricolage Grotesque, Plus Jakarta Sans, and JetBrains Mono. That is the gap to close.
+
+### Visual and nav unification
+
+- Move HearthCut's darkroom / broadcast-bay styling onto the DollarGIF tokens above: `#03040a` room, royal-blue velvet and `#9fe8ff` cyan accents, Big Shoulders for display, Instrument Sans for body, IBM Plex Mono for labels and readouts. Keep the edit bay usable; do not copy the marquee header or curtains into the working canvas if they cost editing space.
+- Add a clean top-bar link back to `https://dollargif.com` labeled **"DollarGIF Darkroom"**.
+- Add a one-click **"Send clip to DollarGIF"** handoff from the Reaction GIF / Loop tab in `ExportPanel`, next to the existing darkroom link. Passing the clip across subdomains needs a defined handoff (download plus open, or a shared upload). Do not change DollarGIF's code to receive it without Joe's yes.
+- Keep the 1440x900 GPU meter fix from the redesign brief in view while changing the top bar.
+
+### Hard brand rule
+
+Never market `dollargif.com` itself as "AI". Keep DollarGIF's film-lab / darkroom positioning pure. GPU compute, LTX-2.5, and SeedVR2 branding stay strictly on the `studio.dollargif.com` video-studio side. Observed fact for context: the live DollarGIF site already has a page at `/ai-gif-generator` titled "AI GIF Generator From a Text Prompt | dollargif". Leave it as is under the keep-original rule, and flag it to Joe rather than editing it.
