@@ -15,6 +15,8 @@ export interface CreditPack {
   credits: number;
   bonus: string;
   detail: string;
+  /** Live Stripe Price on the JoeProAI HearthCut account. Not a secret. */
+  priceId: string;
 }
 
 export interface Entitlements {
@@ -46,6 +48,7 @@ export const CREDIT_PACKS: CreditPack[] = [
     credits: 50,
     bonus: "Base rate",
     detail: "Watermark off, 4K cloud delivery, full model list.",
+    priceId: "price_1Uo666G21OXgrh3fLzGoeZNC",
   },
   {
     id: "studio",
@@ -54,6 +57,7 @@ export const CREDIT_PACKS: CreditPack[] = [
     credits: 200,
     bonus: "~30% bonus",
     detail: "Starter unlocks plus a multi-clip batch queue.",
+    priceId: "price_1Uo668G21OXgrh3fRIokm8I0",
   },
   {
     id: "batch",
@@ -62,8 +66,31 @@ export const CREDIT_PACKS: CreditPack[] = [
     credits: 800,
     bonus: "~45% bonus",
     detail: "Studio unlocks plus a priority queue and custom ComfyUI JSON.",
+    priceId: "price_1Uo66AG21OXgrh3fQUmKf30h",
   },
 ];
+
+const PRICE_ENV: Record<PackId, "STRIPE_PRICE_STARTER" | "STRIPE_PRICE_STUDIO" | "STRIPE_PRICE_BATCH"> = {
+  starter: "STRIPE_PRICE_STARTER",
+  studio: "STRIPE_PRICE_STUDIO",
+  batch: "STRIPE_PRICE_BATCH",
+};
+
+/** Catalog price for Checkout. Env overrides win when they look like a Stripe price id. */
+export function stripePriceId(id: PackId): string {
+  const fallback = packById(id)?.priceId ?? "";
+  const fromEnv = typeof process === "undefined" ? undefined : process.env?.[PRICE_ENV[id]];
+  if (typeof fromEnv === "string" && /^price_[A-Za-z0-9]+$/.test(fromEnv)) return fromEnv;
+  return fallback;
+}
+
+/** Checkout line item that references a catalog price. Do not also send price_data. */
+export function catalogLineItem(id: PackId): Record<string, string> {
+  return {
+    "line_items[0][quantity]": "1",
+    "line_items[0][price]": stripePriceId(id),
+  };
+}
 
 const BANDS: Record<CreditBand, { credits: number; spotLowUsd: number; spotHighUsd: number; label: string }> = {
   finish: { credits: 2, spotLowUsd: 0.03, spotHighUsd: 0.17, label: "FFmpeg + audio / 1:1" },

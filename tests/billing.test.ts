@@ -12,8 +12,10 @@ import {
   emptyEntitlements,
   entitlementsFromPacks,
   packBonusVersusStarter,
+  catalogLineItem,
   packById,
   quoteJob,
+  stripePriceId,
 } from "../lib/billing";
 import { commitLiveJob, confirmTestCheckout, grantPack, openTestCheckout, readAccount } from "../lib/billing-store";
 import { buildPlan } from "../lib/plan";
@@ -62,6 +64,26 @@ test("pack prices and bonus credits match the published packs", () => {
   assert.ok(packBonusVersusStarter(batch) > 0.4 && packBonusVersusStarter(batch) < 0.5);
   assert.equal(creditPriceUsd(2), 0.36);
   assert.equal(creditPriceUsd(12), 2.16);
+});
+
+test("live checkout uses the catalog price ids and lets env override them", () => {
+  assert.equal(stripePriceId("starter"), "price_1Uo666G21OXgrh3fLzGoeZNC");
+  assert.equal(stripePriceId("studio"), "price_1Uo668G21OXgrh3fRIokm8I0");
+  assert.equal(stripePriceId("batch"), "price_1Uo66AG21OXgrh3fQUmKf30h");
+  const starter = catalogLineItem("starter");
+  assert.equal(starter["line_items[0][price]"], "price_1Uo666G21OXgrh3fLzGoeZNC");
+  assert.equal(starter["line_items[0][quantity]"], "1");
+  assert.equal("line_items[0][price_data][currency]" in starter, false);
+  const previous = process.env.STRIPE_PRICE_BATCH;
+  process.env.STRIPE_PRICE_BATCH = "not-a-price";
+  try {
+    assert.equal(stripePriceId("batch"), "price_1Uo66AG21OXgrh3fQUmKf30h");
+    process.env.STRIPE_PRICE_BATCH = "price_overrideBatch1";
+    assert.equal(catalogLineItem("batch")["line_items[0][price]"], "price_overrideBatch1");
+  } finally {
+    if (previous === undefined) delete process.env.STRIPE_PRICE_BATCH;
+    else process.env.STRIPE_PRICE_BATCH = previous;
+  }
 });
 
 test("quotes the three credit bands and the free starter list", () => {

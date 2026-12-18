@@ -72,7 +72,9 @@ MMAudio, MatAnyone, GIMM-VFI, and MiniMax H3 are not in this stack.
 
 Free Crew keeps the browser timeline, preview, 1080 WebM export, and FFmpeg/Comfy/Daytona script export unlimited. Each workspace also gets 3 cloud starter jobs for FFmpeg and audio, RIFE 4.26, SeedVR2 3B or FlashVSR, and BiRefNet. Those renders carry a corner `HEARTHCUT` mark.
 
-Paid packs are one-time: Starter $9 / 50 credits, Studio $29 / 200 credits, Batch $99 / 800 credits. A job spends 2, 6, or 12 credits. Dry-run stays $0. With `STRIPE_SECRET_KEY` unset, checkout is a local test confirmation and the webhook route stays dark. With the key and `STRIPE_WEBHOOK_SECRET` set, Checkout is a real `mode=payment` session and credits land from the signed webhook, once per session id. The ledger is `data/billing.json`, written by rename so a refresh cannot double-credit.
+Paid packs are one-time: Starter $9 / 50 credits, Studio $29 / 200 credits, Batch $99 / 800 credits. A job spends 2, 6, or 12 credits. Dry-run stays $0. With `STRIPE_SECRET_KEY` unset, checkout is a local test confirmation and the webhook route stays dark. With the key and `STRIPE_WEBHOOK_SECRET` set, Checkout is a real `mode=payment` session that charges the catalog price (`STRIPE_PRICE_STARTER`, `STRIPE_PRICE_STUDIO`, `STRIPE_PRICE_BATCH`, or the defaults in `lib/billing.ts`). Credits land from the signed webhook, once per session id. The ledger is `data/billing.json`, written by rename so a refresh cannot double-credit.
+
+Reaction GIF / Loop export is free on every tier, including Free Crew. It grabs a 1–6 second slice from the playhead, burns optional top and bottom lines, and downloads a looping GIF from the browser. The same panel prints an FFmpeg `palettegen` / `paletteuse` command. The DollarGIF link goes to [dollargif.com](https://dollargif.com), Joseph's film-lab storefront for custom 6 second darkroom GIFs.
 
 ## Environment
 
@@ -85,6 +87,11 @@ Copy `.env.example`. All of these are server-only.
 | `HEARTHCUT_CREDIT_CAP_USD` | Cap at or below 5.00. |
 | `HEARTHCUT_GPU_IMAGE` | Image reference. Default `pytorch/pytorch:2.11.0-cuda12.8-cudnn9-runtime`. |
 | `COMFY_URL` | Optional ComfyUI inside the sandbox, for example `http://127.0.0.1:8188`. |
+| `STRIPE_SECRET_KEY` | Live Checkout. Prefer a restricted `rk_` key. Blank keeps the simulated test checkout. |
+| `STRIPE_WEBHOOK_SECRET` | Verifies `Stripe-Signature` before a pack is granted. |
+| `STRIPE_PRICE_STARTER` | Optional override for the $9 Starter price id. |
+| `STRIPE_PRICE_STUDIO` | Optional override for the $29 Studio price id. |
+| `STRIPE_PRICE_BATCH` | Optional override for the $99 Batch price id. |
 
 Do not commit a real key. The browser only learns whether a key is present.
 

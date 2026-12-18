@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { packById, type PackId } from "@/lib/billing";
+import { catalogLineItem, packById, type PackId } from "@/lib/billing";
 import { confirmTestCheckout, openTestCheckout } from "@/lib/billing-store";
 import { workspaceIdFrom } from "@/lib/workspace";
 import { NextResponse } from "next/server";
@@ -23,9 +23,6 @@ function originOf(request: Request): string {
 async function createStripeSession(input: {
   key: string;
   packId: PackId;
-  name: string;
-  credits: number;
-  priceUsd: number;
   workspaceId: string;
   successUrl: string;
   cancelUrl: string;
@@ -37,11 +34,7 @@ async function createStripeSession(input: {
   params.set("metadata[packId]", input.packId);
   params.set("metadata[workspaceId]", input.workspaceId);
   params.set("cancel_url", input.cancelUrl);
-  params.set("line_items[0][quantity]", "1");
-  params.set("line_items[0][price_data][currency]", "usd");
-  params.set("line_items[0][price_data][unit_amount]", String(input.priceUsd * 100));
-  params.set("line_items[0][price_data][product_data][name]", input.name);
-  params.set("line_items[0][price_data][product_data][description]", `${input.credits} HearthCut credits`);
+  for (const [key, value] of Object.entries(catalogLineItem(input.packId))) params.set(key, value);
   if (input.integrationIdentifier) params.set("integration_identifier", input.integrationIdentifier);
   const body = `${params.toString()}&success_url=${encodeURI(input.successUrl)}`;
   const response = await fetch("https://api.stripe.com/v1/checkout/sessions", {
@@ -101,9 +94,6 @@ export async function POST(request: Request) {
   const base = {
     key: stripeKey,
     packId: pack.id,
-    name: pack.name,
-    credits: pack.credits,
-    priceUsd: pack.priceUsd,
     workspaceId: workspace.id,
     successUrl: `${origin}/?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
     cancelUrl: `${origin}/?checkout=cancel`,

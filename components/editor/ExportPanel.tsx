@@ -1,0 +1,110 @@
+"use client";
+
+import { DOLLAR_GIF_LABEL, DOLLAR_GIF_NOTE, DOLLAR_GIF_URL } from "@/lib/gif-script";
+import { Copy, Download } from "lucide-react";
+import { useState } from "react";
+import type { EditorController } from "./use-editor";
+
+const LENGTHS = [1, 2, 3, 4, 5, 6] as const;
+
+export function ExportPanel({ api }: { api: EditorController }) {
+  const [mode, setMode] = useState<"webm" | "gif">("gif");
+  const [seconds, setSeconds] = useState<(typeof LENGTHS)[number]>(3);
+  const [top, setTop] = useState("");
+  const [bottom, setBottom] = useState("");
+  const [script, setScript] = useState("");
+  const [copied, setCopied] = useState(false);
+  const exporting = api.busy === "export";
+
+  async function runGif() {
+    const command = await api.exportGif({ seconds, top, bottom });
+    if (command) {
+      setScript(command);
+      setCopied(false);
+    }
+  }
+
+  function downloadScript() {
+    const blob = new Blob([script], { type: "text/plain" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "hearthcut-loop.sh";
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }
+
+  return (
+    <section className="slate export-bay" data-testid="export-panel">
+      <header className="panel-title">
+        <span>EXPORT</span>
+        <span>FREE</span>
+      </header>
+      <div className="tabbar" role="tablist" aria-label="Export kind">
+        <button type="button" role="tab" aria-selected={mode === "webm"} className={`tab ${mode === "webm" ? "is-on" : ""}`} onClick={() => setMode("webm")}>
+          WEBM
+        </button>
+        <button type="button" role="tab" aria-selected={mode === "gif"} className={`tab ${mode === "gif" ? "is-on" : ""}`} onClick={() => setMode("gif")}>
+          REACTION GIF
+        </button>
+      </div>
+      {mode === "webm" ? (
+        <>
+          <p className="export-note">Full program, captured in the browser. Stays on this machine.</p>
+          <button type="button" className="btn btn-ghost" onClick={() => void api.exportWebm()} disabled={api.videoClips.length === 0 || api.busy !== null}>
+            {exporting ? `EXPORT ${Math.round(api.exportProgress * 100)}%` : "EXPORT WEBM"}
+          </button>
+        </>
+      ) : (
+        <>
+          <div className="gif-seconds" role="group" aria-label="Loop length">
+            {LENGTHS.map((length) => (
+              <button key={length} type="button" className={seconds === length ? "is-on" : ""} aria-pressed={seconds === length} onClick={() => setSeconds(length)}>
+                {length}s
+              </button>
+            ))}
+          </div>
+          <label className="field">
+            <span>TOP LINE</span>
+            <input value={top} maxLength={80} placeholder="Optional" onChange={(event) => setTop(event.target.value)} />
+          </label>
+          <label className="field">
+            <span>BOTTOM LINE</span>
+            <input value={bottom} maxLength={80} placeholder="Optional" onChange={(event) => setBottom(event.target.value)} />
+          </label>
+          <button type="button" className="btn btn-ghost" data-testid="export-gif" onClick={() => void runGif()} disabled={api.videoClips.length === 0 || api.busy !== null}>
+            {exporting ? `GIF ${Math.round(api.exportProgress * 100)}%` : "EXPORT LOOP"}
+          </button>
+          <p className="export-note">Starts at the playhead. If the tail is shorter than the length, the slice slides back. 12 fps, looping.</p>
+          {script ? (
+            <>
+              <div className="slate-actions">
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(script).then(() => setCopied(true));
+                  }}
+                >
+                  <Copy size={15} strokeWidth={1.75} />
+                  {copied ? "COPIED" : "COPY FFMPEG"}
+                </button>
+                <button type="button" className="btn btn-ghost" onClick={downloadScript}>
+                  <Download size={15} strokeWidth={1.75} />
+                  SCRIPT
+                </button>
+              </div>
+              <pre className="code-well" data-testid="gif-script">
+                {script}
+              </pre>
+            </>
+          ) : null}
+          <a className="darkroom-link" href={DOLLAR_GIF_URL} target="_blank" rel="noreferrer" data-testid="dollar-gif">
+            {DOLLAR_GIF_LABEL}
+          </a>
+          <p className="export-note">{DOLLAR_GIF_NOTE}</p>
+        </>
+      )}
+    </section>
+  );
+}

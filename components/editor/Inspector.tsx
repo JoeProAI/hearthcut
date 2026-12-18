@@ -6,6 +6,7 @@ import { GPU_CLASSES, STAGES } from "@/lib/models";
 import { TEMPLATES } from "@/lib/templates";
 import { Copy, Download } from "lucide-react";
 import { useState } from "react";
+import { ExportPanel } from "./ExportPanel";
 import { ModelPicker } from "./ModelPicker";
 import type { EditorController } from "./use-editor";
 
@@ -166,6 +167,8 @@ export function Inspector({ api }: { api: EditorController }) {
           <Check label="COVER FRAME" checked={api.coverFrame} onChange={api.setCoverFrame} />
         </div>
       </section>
+
+      <ExportPanel api={api} />
 
       <section className="slate">
         <header className="panel-title">

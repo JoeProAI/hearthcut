@@ -2,11 +2,13 @@
 
 import { synthesizeBeatBed } from "@/engine/demo-audio";
 import { paintFramed, paintIdle } from "@/engine/frame";
+import { encodeLoopingGif } from "@/engine/gif";
 import { paintRecipe } from "@/engine/recipes";
 import type { RecipeId } from "@/engine/recipes";
 import { detectBeats, waveformPeaks } from "@/lib/beats";
 import { quoteJob, type CreditPack, type Entitlements, type JobQuote } from "@/lib/billing";
 import { estimateJob } from "@/lib/estimate";
+import { GIF_DELAY_MS, GIF_FPS, clampGifSlice, gifFfmpegScript, gifFrameSize } from "@/lib/gif-script";
 import { deliverySize } from "@/lib/plan";
 import { DEFAULT_MODEL_PICKS, STAGES } from "@/lib/models";
 import { applyTemplateClips, templateById } from "@/lib/templates";
@@ -259,8 +261,13 @@ export function useEditor() {
     }
   }
 
+  function releaseVideo() {
+    activeVideo.current?.pause();
+    activeVideo.current = null;
+  }
+
   function renderInto(canvas: HTMLCanvasElement, at: number, scale: number) {
-    const ctx = canvas.getContext("2d");
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx) return;
     const data = dataRef.current;
     const size = deliverySize(data.aspect);
@@ -282,11 +289,13 @@ export function useEditor() {
       if (distance < 0.09) beat = Math.max(beat, 1 - distance / 0.09);
     }
     if (!clip) {
+      releaseVideo();
       paintIdle(ctx);
       return;
     }
     const asset = data.assets.find((item) => item.id === clip.assetId);
     if (!asset) {
+      releaseVideo();
       paintIdle(ctx);
       return;
     }
@@ -301,6 +310,7 @@ export function useEditor() {
       fonts: frameFonts,
     };
     if (asset.recipe) {
+      releaseVideo();
       const plate = scratchCanvas();
       const plateCtx = plate.getContext("2d");
       if (!plateCtx) return;
@@ -770,6 +780,115 @@ export function useEditor() {
     }
   }
 
+  async function exportGif(options: { seconds: number; top: string; bottom: string }): Promise<string | null> {
+    if (busy) return null;
+    const length = programLength();
+    if (length < 0.25) {
+      setStatus("ADD A PICTURE BEFORE THE LOOP");
+      return null;
+    }
+    const slice = clampGifSlice(transport.current.time, options.seconds, length);
+    pause();
+    exportingRef.current = true;
+    setBusy("export");
+    setExportProgress(0);
+    const exportCanvas = document.createElement("canvas");
+    exportCanvas.className = "export-plate";
+    document.body.appendChild(exportCanvas);
+    try {
+      const data = dataRef.current;
+      const size = deliverySize(data.aspect);
+      const frame = gifFrameSize(size.w, size.h);
+      const scale = frame.w / size.w;
+      const count = Math.max(1, Math.round(slice.durationSec * GIF_FPS));
+      const frames: Uint8ClampedArray[] = [];
+      for (let index = 0; index < count; index += 1) {
+        const at = Math.min(length - 0.001, slice.startSec + index / GIF_FPS);
+        await settleFrame(exportCanvas, at, scale);
+        paintLoopCaptions(exportCanvas, options.top, options.bottom);
+        const ctx = exportCanvas.getContext("2d", { willReadFrequently: true });
+        if (!ctx) throw new Error("Canvas is unavailable.");
+        const image = ctx.getImageData(0, 0, exportCanvas.width, exportCanvas.height);
+        frames.push(new Uint8ClampedArray(image.data));
+        setExportProgress((index + 1) / (count + 1));
+        publishTime(at);
+        await new Promise<void>((resolve) => {
+          requestAnimationFrame(() => resolve());
+        });
+      }
+      const bytes = encodeLoopingGif(frames, exportCanvas.width, exportCanvas.height, GIF_DELAY_MS);
+      const copy = new Uint8Array(bytes.byteLength);
+      copy.set(bytes);
+      downloadBlob(new Blob([copy], { type: "image/gif" }), `${slug(projectName)}-loop.gif`);
+      const laid = layoutTrack(data.videoClips);
+      const clip = clipAt(laid, slice.startSec);
+      const clipIndex = clip ? Math.max(0, laid.findIndex((item) => item.id === clip.id)) : 0;
+      const script = gifFfmpegScript({
+        startSec: slice.startSec,
+        durationSec: slice.durationSec,
+        width: exportCanvas.width,
+        height: exportCanvas.height,
+        top: options.top,
+        bottom: options.bottom,
+        inputPath: `inputs/v${String(clipIndex + 1).padStart(3, "0")}.mp4`,
+        outputPath: `output/${slug(projectName)}-loop.gif`,
+      });
+      setExportProgress(1);
+      setStatus("LOOP SAVED · PALETTE COMMAND READY");
+      return script;
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message.toUpperCase() : "GIF EXPORT FAILED");
+      return null;
+    } finally {
+      exportCanvas.remove();
+      exportingRef.current = false;
+      setBusy(null);
+      setExportProgress(0);
+    }
+  }
+
+  async function settleFrame(canvas: HTMLCanvasElement, at: number, scale: number) {
+    renderInto(canvas, at, scale);
+    const video = activeVideo.current;
+    if (video && (video.seeking || video.readyState < 2)) {
+      await new Promise<void>((resolve) => {
+        const finish = () => {
+          window.clearTimeout(timer);
+          video.removeEventListener("seeked", finish);
+          resolve();
+        };
+        const timer = window.setTimeout(finish, 700);
+        video.addEventListener("seeked", finish);
+      });
+      renderInto(canvas, at, scale);
+    }
+  }
+
+  function paintLoopCaptions(canvas: HTMLCanvasElement, top: string, bottom: string) {
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return;
+    const face = fonts();
+    const size = Math.max(16, Math.round(canvas.width / 14));
+    ctx.save();
+    ctx.font = `700 ${size}px ${face.display}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineJoin = "round";
+    ctx.miterLimit = 2;
+    ctx.lineWidth = Math.max(3, Math.round(size / 7));
+    ctx.strokeStyle = "#110E14";
+    ctx.fillStyle = "#F5F3EE";
+    const draw = (text: string, y: number) => {
+      const line = text.trim();
+      if (!line) return;
+      ctx.strokeText(line, canvas.width / 2, y, canvas.width - 24);
+      ctx.fillText(line, canvas.width / 2, y, canvas.width - 24);
+    };
+    draw(top, canvas.height * 0.12);
+    draw(bottom, canvas.height * 0.86);
+    ctx.restore();
+  }
+
   function applyTemplate(id: string) {
     const template = templateById(id);
     if (!template) return;
@@ -1082,6 +1201,7 @@ export function useEditor() {
     applyTemplate,
     runJob,
     exportWebm,
+    exportGif,
     reorderStages(from: number, to: number) {
       setStages((current) => {
         if (from === to || from < 0 || to < 0 || from >= current.length || to >= current.length) return current;

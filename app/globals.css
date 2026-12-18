@@ -1225,6 +1225,47 @@ button:disabled {
   font-weight: 700;
 }
 
+.export-bay .gif-seconds {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+  margin: 8px 0;
+}
+
+.export-bay .gif-seconds button {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  background: var(--well);
+  color: var(--mute);
+  border: 1px solid var(--line);
+  padding: 6px 0;
+  cursor: pointer;
+}
+
+.export-bay .gif-seconds button.is-on {
+  color: var(--chassis);
+  background: var(--volt);
+  border-color: var(--volt);
+}
+
+.export-note {
+  margin: 6px 0 0;
+  color: var(--mute);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.darkroom-link {
+  display: inline-block;
+  margin-top: 10px;
+  color: var(--cyan);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .export-plate {
   position: fixed;
   left: 0;
