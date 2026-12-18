@@ -20,12 +20,22 @@ export function CreditsDrawer({ api }: { api: EditorController }) {
           CLOSE
         </button>
       </header>
-      <p className="credits-kicker">{view?.stripe ? "STRIPE CHECKOUT" : "TEST BAY · NO CHARGE"}</p>
+      <p className="credits-kicker">
+        {view?.stripe
+          ? "STRIPE CHECKOUT"
+          : view?.simulated
+            ? "TEST BAY · NO CHARGE"
+            : view
+              ? "CHECKOUT DISABLED"
+              : "SIGN IN TO SEE YOUR BALANCE"}
+      </p>
       <div className="credits-compare">
         <div>
           <strong>FREE CREW</strong>
           <span>Timeline, 1:1 / 9:16 / 16:9 preview, 1080 WebM, and script export stay unlimited.</span>
-          <span>{freeLeft} cloud starter jobs left. {credits} paid credits. Corner mark on those renders.</span>
+          <span>
+            {freeLeft} cloud starter jobs left. {credits} paid credits. Corner mark on those renders.
+          </span>
         </div>
         <div>
           <strong>PAID CREDITS</strong>
@@ -34,11 +44,18 @@ export function CreditsDrawer({ api }: { api: EditorController }) {
         </div>
       </div>
       <p className="bin-note">
-        This cut · {api.quote.credits} CR · {api.quote.label} · {formatUsd(price)} at the starter rate. {api.quote.note}
+        Whole reel estimate · {api.quote.credits} CR · {api.quote.label} · {formatUsd(price)} at the starter rate.{" "}
+        {api.quote.note}
       </p>
       <div className="pack-list">
         {packs.map((pack) => (
-          <button key={pack.id} type="button" className="pack-card" onClick={() => void api.buyPack(pack.id)} disabled={api.busy !== null}>
+          <button
+            key={pack.id}
+            type="button"
+            className="pack-card"
+            onClick={() => void api.buyPack(pack.id)}
+            disabled={api.busy !== null || (!view?.stripe && !view?.simulated)}
+          >
             <strong>{pack.name}</strong>
             <em>${pack.priceUsd}</em>
             <span>
@@ -54,7 +71,12 @@ export function CreditsDrawer({ api }: { api: EditorController }) {
           <span>
             {api.testCheckout.packName} · ${api.testCheckout.priceUsd} · {api.testCheckout.credits} CR
           </span>
-          <button type="button" className="btn btn-rec" onClick={() => void api.confirmTestPack()} disabled={api.busy !== null}>
+          <button
+            type="button"
+            className="btn btn-rec"
+            onClick={() => void api.confirmTestPack()}
+            disabled={api.busy !== null || (!view?.stripe && !view?.simulated)}
+          >
             CONFIRM TEST PAYMENT
           </button>
         </div>
@@ -74,10 +96,21 @@ export function CreditsDrawer({ api }: { api: EditorController }) {
           </span>
         </label>
         <label className="model-option">
-          <input type="checkbox" checked={api.batchJob} disabled={!entitlements?.batchQueue} onChange={(event) => api.setBatchJob(event.target.checked)} />
+          <input
+            type="checkbox"
+            checked={api.batchJob}
+            disabled={!entitlements?.batchQueue}
+            onChange={(event) => api.setBatchJob(event.target.checked)}
+          />
           <span>
             <strong>BATCH QUEUE</strong>
-            <small>{entitlements?.priority ? "Priority queue." : entitlements?.batchQueue ? "Studio queue." : "Needs a Studio or Batch pack."}</small>
+            <small>
+              {entitlements?.priority
+                ? "Priority queue."
+                : entitlements?.batchQueue
+                  ? "Studio queue."
+                  : "Needs a Studio or Batch pack."}
+            </small>
           </span>
         </label>
         <label className="field">

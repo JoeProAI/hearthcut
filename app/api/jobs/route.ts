@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { requireIdentity } from "../../../cursor/identity";
 import { quoteJob } from "@/lib/billing";
 import { commitLiveJob, readAccount, refundLiveJob } from "@/lib/billing-store";
 import { resolveCreditCap } from "@/lib/cap";
@@ -16,7 +15,7 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 export function GET() {
-  return NextResponse.json({ jobs: listJobs() });
+  return NextResponse.json({ jobs: process.env.NODE_ENV === "production" ? [] : listJobs() });
 }
 
 export async function POST(request: Request) {
@@ -31,6 +30,11 @@ export async function POST(request: Request) {
   }
   const record = body as { mode?: unknown; manifest?: unknown; batch?: unknown; comfyImport?: unknown };
   const mode = record.mode === "live" ? "live" : "dry-run";
+  if (mode === "live" && process.env.NODE_ENV === "production")
+    return NextResponse.json(
+      { error: "Use Shot room for uploaded footage. Whole reel plans are dry run only." },
+      { status: 409 },
+    );
   const validated = validateManifest(record.manifest);
   if (!validated.ok) return NextResponse.json({ error: validated.error }, { status: 400 });
   const cap = resolveCreditCap(validated.manifest.creditCapUsd);
@@ -52,8 +56,6 @@ export async function POST(request: Request) {
     saveJob(job);
     return NextResponse.json(job, { status: 422 });
   }
-  const identity = await requireIdentity(request);
-  if (identity instanceof Response) return identity;
   if (!process.env.DAYTONA_API_KEY) {
     job.status = "rejected";
     job.error = "DAYTONA_API_KEY is not configured. The dry-run plan is saved and nothing was launched.";
@@ -109,6 +111,9 @@ export async function POST(request: Request) {
       workerSource,
       jobJson,
       client,
+      onCreated: (id) => {
+        job.sandboxId = id;
+      },
     });
     job.status = "succeeded";
     job.sandboxId = result.sandboxId;
@@ -137,7 +142,8 @@ function parseComfyImport(value: unknown): { workflow: ComfyWorkflow | null } | 
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { error: "Comfy JSON must be an object." };
   const body = parsed as { prompt?: unknown; client_id?: unknown; extra_data?: ComfyWorkflow["extra_data"] };
-  if (!body.prompt || typeof body.prompt !== "object" || Array.isArray(body.prompt)) return { error: "Comfy JSON needs a prompt object." };
+  if (!body.prompt || typeof body.prompt !== "object" || Array.isArray(body.prompt))
+    return { error: "Comfy JSON needs a prompt object." };
   return {
     workflow: {
       client_id: typeof body.client_id === "string" ? body.client_id : "hearthcut",

@@ -13,6 +13,11 @@ export async function GET(request: Request) {
   return NextResponse.json({
     ...account,
     packs: CREDIT_PACKS,
-    stripe: Boolean(process.env.STRIPE_SECRET_KEY),
+    simulated:
+      process.env.NODE_ENV !== "production" &&
+      !process.env.STRIPE_SECRET_KEY &&
+      !process.env.DATABASE_URL &&
+      !process.env.DAYTONA_API_KEY,
+    stripe: Boolean(process.env.STRIPE_SECRET_KEY && process.env.ENABLE_STUDIO_CHECKOUT === "true"),
   });
 }

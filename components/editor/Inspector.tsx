@@ -6,6 +6,7 @@ import { GPU_CLASSES, STAGES } from "@/lib/models";
 import { TEMPLATES } from "@/lib/templates";
 import { Copy, Download } from "lucide-react";
 import { useState } from "react";
+import { ShotPanel } from "./ShotPanel";
 import { ExportPanel } from "./ExportPanel";
 import { ModelPicker } from "./ModelPicker";
 import type { EditorController } from "./use-editor";
@@ -60,14 +61,22 @@ export function Inspector({ api }: { api: EditorController }) {
 
   return (
     <aside className="inspector" aria-label="Grade and GPU meter">
+      <ShotPanel api={api} />
+      <ExportPanel api={api} />
       <section className="meter" data-testid="gpu-meter">
         <header className="panel-title">
           <span>DAYTONA SPOT METER</span>
           <span className="meter-tools">
-            <button type="button" className={`owner-toggle ${api.ownerOpen ? "is-on" : ""}`} onClick={() => api.setOwnerOpen(!api.ownerOpen)}>
+            <button
+              type="button"
+              className={`owner-toggle ${api.ownerOpen ? "is-on" : ""}`}
+              onClick={() => api.setOwnerOpen(!api.ownerOpen)}
+            >
               OWNER
             </button>
-            <span className={`registry registry-${api.registry}`}>{api.registry === "live" ? "REGISTRY LIVE" : api.registry === "offline" ? "REGISTRY LOCAL" : "REGISTRY"}</span>
+            <span className={`registry registry-${api.registry}`}>
+              {api.registry === "live" ? "REGISTRY LIVE" : api.registry === "offline" ? "REGISTRY LOCAL" : "REGISTRY"}
+            </span>
           </span>
         </header>
         {api.ownerOpen ? <OwnerMath api={api} /> : null}
@@ -110,7 +119,11 @@ export function Inspector({ api }: { api: EditorController }) {
             }}
           />
         </label>
-        <p className="bin-note">{api.daytonaConfigured ? "Live spot key is present on the server." : "No DAYTONA_API_KEY. Dry run stays at $0."}</p>
+        <p className="bin-note">
+          {api.daytonaConfigured
+            ? "Live spot key is present on the server."
+            : "No DAYTONA_API_KEY. Dry run stays at $0."}
+        </p>
       </section>
 
       <ModelPicker api={api} />
@@ -121,7 +134,13 @@ export function Inspector({ api }: { api: EditorController }) {
         </header>
         <div className="template-list">
           {TEMPLATES.map((template) => (
-            <button key={template.id} type="button" className="template" onClick={() => api.applyTemplate(template.id)} disabled={api.videoClips.length === 0}>
+            <button
+              key={template.id}
+              type="button"
+              className="template"
+              onClick={() => api.applyTemplate(template.id)}
+              disabled={api.videoClips.length === 0}
+            >
               <strong>{template.name}</strong>
               <span>{template.summary}</span>
             </button>
@@ -137,21 +156,59 @@ export function Inspector({ api }: { api: EditorController }) {
           <div className="grade">
             <p className="clip-id">{selected.clip.id}</p>
             <div className="nudge-row">
-              <button type="button" className="btn btn-ghost" onClick={() => api.nudge(-1)} disabled={api.videoClips.length + api.audioClips.length < 2}>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => api.nudge(-1)}
+                disabled={api.videoClips.length + api.audioClips.length < 2}
+              >
                 NUDGE EARLIER
               </button>
-              <button type="button" className="btn btn-ghost" onClick={() => api.nudge(1)} disabled={api.videoClips.length + api.audioClips.length < 2}>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => api.nudge(1)}
+                disabled={api.videoClips.length + api.audioClips.length < 2}
+              >
                 NUDGE LATER
               </button>
             </div>
             {selected.track === "video" ? (
               <>
-                <Slider label="CONTRAST" min={0.5} max={2} step={0.01} value={selected.clip.grade.contrast} onChange={(value) => api.setGrade({ contrast: value })} />
-                <Slider label="SATURATION" min={0} max={2} step={0.01} value={selected.clip.grade.saturation} onChange={(value) => api.setGrade({ saturation: value })} />
-                <Slider label="SHARPEN" min={0} max={1} step={0.01} value={selected.clip.grade.sharpen} onChange={(value) => api.setGrade({ sharpen: value })} />
+                <Slider
+                  label="CONTRAST"
+                  min={0.5}
+                  max={2}
+                  step={0.01}
+                  value={selected.clip.grade.contrast}
+                  onChange={(value) => api.setGrade({ contrast: value })}
+                />
+                <Slider
+                  label="SATURATION"
+                  min={0}
+                  max={2}
+                  step={0.01}
+                  value={selected.clip.grade.saturation}
+                  onChange={(value) => api.setGrade({ saturation: value })}
+                />
+                <Slider
+                  label="SHARPEN"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={selected.clip.grade.sharpen}
+                  onChange={(value) => api.setGrade({ sharpen: value })}
+                />
               </>
             ) : (
-              <Slider label="VOLUME" min={0} max={1.5} step={0.01} value={selected.clip.volume} onChange={(value) => api.setVolume(value)} />
+              <Slider
+                label="VOLUME"
+                min={0}
+                max={1.5}
+                step={0.01}
+                value={selected.clip.volume}
+                onChange={(value) => api.setVolume(value)}
+              />
             )}
           </div>
         ) : (
@@ -168,8 +225,6 @@ export function Inspector({ api }: { api: EditorController }) {
         </div>
       </section>
 
-      <ExportPanel api={api} />
-
       <section className="slate">
         <header className="panel-title">
           <span>JOB SLATE</span>
@@ -177,7 +232,14 @@ export function Inspector({ api }: { api: EditorController }) {
         </header>
         <div className="tabbar" role="tablist">
           {TABS.map(([id, label]) => (
-            <button key={id} type="button" role="tab" aria-selected={tab === id} className={`tab ${tab === id ? "is-on" : ""}`} onClick={() => setTab(id)}>
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={tab === id}
+              className={`tab ${tab === id ? "is-on" : ""}`}
+              onClick={() => setTab(id)}
+            >
               {label}
             </button>
           ))}
@@ -197,12 +259,23 @@ export function Inspector({ api }: { api: EditorController }) {
             <pre className="code-well" data-testid="job-script">
               {text}
             </pre>
-            {api.job.error || api.jobError ? <p className="banner banner-error">{api.job.error || api.jobError}</p> : null}
+            {api.job.error || api.jobError ? (
+              <p className="banner banner-error">{api.job.error || api.jobError}</p>
+            ) : null}
           </>
         ) : (
-          <p className="bin-empty">Dry run writes the filtergraph, the Comfy prompt, and the sandbox manifest. Nothing is billed.</p>
+          <p className="bin-empty">
+            Dry run writes the filtergraph, the Comfy prompt, and the sandbox manifest. Nothing is billed.
+          </p>
         )}
-        <p className="bin-note">Enabled stages: {api.stages.filter((stage) => stage.enabled).map((stage) => STAGES.find((item) => item.id === stage.id)?.chip).filter(Boolean).join(" · ") || "none"}</p>
+        <p className="bin-note">
+          Enabled stages:{" "}
+          {api.stages
+            .filter((stage) => stage.enabled)
+            .map((stage) => STAGES.find((item) => item.id === stage.id)?.chip)
+            .filter(Boolean)
+            .join(" · ") || "none"}
+        </p>
       </section>
     </aside>
   );
@@ -229,7 +302,14 @@ function Slider({
         {label}
         <em>{value.toFixed(2)}</em>
       </span>
-      <input type="range" min={min} max={max} step={step} value={value} onChange={(event) => onChange(Number(event.target.value))} />
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(event) => onChange(Number(event.target.value))}
+      />
     </label>
   );
 }
@@ -252,15 +332,16 @@ function OwnerMath({ api }: { api: EditorController }) {
       </div>
       <div>
         <dt>CREW PRICE</dt>
-        <dd>
-          {freeNow ? "FREE CREW · $0" : `${api.quote.credits} CR · ${formatUsd(revenue)}`}
-        </dd>
+        <dd>{freeNow ? "FREE CREW · $0" : `${api.quote.credits} CR · ${formatUsd(revenue)}`}</dd>
       </div>
       <div>
         <dt>RETURN</dt>
         <dd>{freeNow ? "Spot cost, no revenue" : `${formatMultiple(lowReturn)}–${formatMultiple(highReturn)}`}</dd>
       </div>
-      <p>Starter rate is $9 / 50 credits. Catalog spot for this band is {formatUsd(api.quote.spotLowUsd)}–{formatUsd(api.quote.spotHighUsd)}.</p>
+      <p>
+        Starter rate is $9 / 50 credits. Catalog spot for this band is {formatUsd(api.quote.spotLowUsd)}–
+        {formatUsd(api.quote.spotHighUsd)}.
+      </p>
     </dl>
   );
 }

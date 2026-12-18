@@ -75,7 +75,10 @@ export function assertLaunchAllowed(input: {
   if (!(input.videoDurationSec > 0)) {
     throw new LaunchRejectedError("EMPTY_TIMELINE", "Add a video clip before a live render.");
   }
-  if (input.costUsd > input.creditCapUsd + 1e-9) {
+  if (
+    !(input.costUsd >= 0 && input.creditCapUsd > 0 && input.runtimeSec > 0) ||
+    input.costUsd > Math.min(5, input.creditCapUsd) + 1e-9
+  ) {
     throw new LaunchRejectedError(
       "CREDIT_CAP",
       `Estimated cost $${input.costUsd.toFixed(4)} exceeds the $${input.creditCapUsd.toFixed(2)} credit cap.`,
@@ -87,7 +90,14 @@ export function assertLaunchAllowed(input: {
       `Estimated runtime ${Math.ceil(input.runtimeSec)}s exceeds the 15-minute spot auto-stop.`,
     );
   }
-  if (input.spec.spot !== true || input.spec.autoStopInterval !== 15 || input.spec.ttlMinutes !== 15) {
+  if (
+    input.spec.resources.gpuType === "B300" ||
+    !input.spec.ephemeral ||
+    input.spec.autoDeleteInterval !== 0 ||
+    input.spec.spot !== true ||
+    input.spec.autoStopInterval !== 15 ||
+    input.spec.ttlMinutes !== 15
+  ) {
     throw new LaunchRejectedError("SPEC", "Sandbox spec drifted from the spot guardrails.");
   }
   if ("snapshot" in input.spec) {
@@ -112,6 +122,7 @@ export async function runSpotJob(opts: {
   workerSource: string;
   jobJson: string;
   client: RunnerClient;
+  onCreated?: (id: string) => void;
 }): Promise<RunResult> {
   assertLaunchAllowed(opts);
   let sandbox: RunnerSandbox | undefined;
@@ -125,6 +136,7 @@ export async function runSpotJob(opts: {
   };
   try {
     sandbox = await opts.client.create(opts.spec);
+    opts.onCreated?.(sandbox.id);
     await sandbox.refresh();
     if (sandbox.spot !== true) {
       const observed = sandbox.spot;
@@ -214,6 +226,9 @@ export async function createDaytonaRunnerClient(): Promise<RunnerClient> {
       const params = {
         name: spec.name,
         image: spec.image,
+        ...(spec.labels.app === "studio" && process.env.DAYTONA_WEIGHT_VOLUME_ID
+          ? { volumes: [{ volumeId: process.env.DAYTONA_WEIGHT_VOLUME_ID, mountPath: "/weights" }] }
+          : {}),
         language: "python" as const,
         spot: true as const,
         autoStopInterval: 15 as const,

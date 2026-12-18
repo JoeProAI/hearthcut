@@ -1,0 +1,140 @@
+import { readFile } from "node:fs/promises";
+import { workspaceIdFrom } from "@/lib/workspace";
+import { storage } from "@/lib/media";
+import { shots, shotQuote } from "@/lib/shots";
+import { commitLiveJob, refundLiveJob } from "@/lib/billing-store";
+import { createDaytonaRunnerClient, runSpotJob } from "@/lib/daytona-runner";
+import { resolveCreditCap } from "@/lib/cap";
+import { GPU_CLASSES } from "@/lib/models";
+export const maxDuration = 800;
+const fail = (error: string, status = 400) => Response.json({ error }, { status });
+export async function POST(r: Request) {
+  const { HEARTHCUT_GPU_IMAGE: image, DAYTONA_API_KEY, DAYTONA_WEIGHT_VOLUME_ID, ENABLE_STUDIO_SHOTS } = process.env;
+  if (
+    ENABLE_STUDIO_SHOTS !== "true" ||
+    !image ||
+    !DAYTONA_API_KEY ||
+    !DAYTONA_WEIGHT_VOLUME_ID ||
+    !process.env.DATABASE_URL
+  )
+    return fail("Studio spot launches are disabled.", 409);
+  const w = await workspaceIdFrom(r);
+  if ("error" in w) return fail(w.error, 401);
+  const { action, hd, seconds, prompt, sources, cap, topic, expected } = await r.json();
+  if (
+    !shots.includes(action) ||
+    typeof hd !== "boolean" ||
+    !Number.isFinite(seconds) ||
+    seconds <= 0 ||
+    seconds > 5 ||
+    typeof prompt !== "string" ||
+    prompt.length > 4000 ||
+    !Array.isArray(sources) ||
+    sources.length !== (action === "Bridge" ? 2 : 1)
+  )
+    return fail("Invalid shot.");
+  if (action === "FlashVSR" && process.env.ENABLE_FLASHVSR !== "true")
+    return fail("FlashVSR requires a validated sparse attention image.", 409);
+  const spec = shotQuote(action, hd);
+  if (!spec.finish && (!prompt.trim() || seconds < 2 || !Number.isInteger(seconds)))
+    return fail("Choose 2 to 5 seconds and describe the shot.");
+  if (
+    sources.some(
+      (s) =>
+        !s || !Number.isFinite(s.start) || !Number.isFinite(s.end) || s.start < 0 || s.end <= s.start || s.end > 86400,
+    )
+  )
+    return fail("Invalid trim.");
+  if (action === "Retake" && sources[0].end - sources[0].start > 5.001)
+    return fail("Split a 2 to 5 second beat first.");
+  if (spec.finish && Math.abs(sources[0].end - sources[0].start - seconds) > 0.001)
+    return fail("Trim to five seconds or less.");
+  const gpu = GPU_CLASSES.find((g) => g.id === "rtx-pro-6000")!;
+  const runtimeSec = Math.ceil(spec.seconds + 100),
+    costUsd = runtimeSec * gpu.usdPerSecond,
+    creditCapUsd = resolveCreditCap(cap);
+  if (costUsd > creditCapUsd) return fail("Over the spot cap.", 422);
+  if (!Number.isInteger(expected) || expected < 0) return fail("Review the quote.");
+  const store = storage(w.id);
+  const inputs = await Promise.all(
+    sources.map(async (s) => ({ start: s.start, end: s.end, url: await store.get(s.name) })),
+  );
+  if (!(await Promise.all(sources.map((s) => store.exists(s.name)))).every(Boolean)) return fail("Upload incomplete.");
+  const workerSource = await readFile(process.cwd() + "/worker/shot.py", "utf8");
+  const id = crypto.randomUUID(),
+    output = id + ".mp4",
+    checkpoint = crypto.randomUUID() + ".mp4";
+  const debit = await commitLiveJob(w.id, spec.quote, id, expected);
+  if (!debit.ok) return fail(debit.error, 402);
+  let created = false;
+  try {
+    const client = await createDaytonaRunnerClient();
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const progress =
+          process.env.ENABLE_STUDIO_PROGRESS === "true" && /^shot:[a-f0-9-]{36}$/.test(topic)
+            ? { topic, url: process.env.SUPABASE_URL, anon: process.env.SUPABASE_ANON_KEY }
+            : null;
+        const jobJson = JSON.stringify({
+          progress,
+          action,
+          hd,
+          seconds,
+          prompt,
+          inputs,
+          mark: debit.watermark,
+          put: await store.put(output),
+          save: await store.put(checkpoint),
+          resume: (await store.exists(checkpoint)) ? await store.get(checkpoint) : null,
+        });
+        try {
+          await runSpotJob({
+            client,
+            workerSource,
+            jobJson,
+            costUsd,
+            creditCapUsd,
+            runtimeSec,
+            videoDurationSec: seconds,
+            onCreated: () => {
+              created = true;
+            },
+            spec: {
+              image,
+              spot: true,
+              autoStopInterval: 15,
+              ttlMinutes: 15,
+              autoDeleteInterval: 0,
+              ephemeral: true,
+              public: false,
+              language: "python",
+              labels: { app: "studio" },
+              envVars: {},
+              resources: {
+                cpu: gpu.cpu,
+                memoryGiB: gpu.memoryGiB,
+                diskGiB: gpu.diskGiB,
+                gpu: 1,
+                gpuType: gpu.daytonaGpuType,
+              },
+            },
+          });
+          break;
+        } catch (e) {
+          if (!/preempt/i.test(String(e)) || attempt || costUsd * 2 > creditCapUsd || runtimeSec * 2 > 750) throw e;
+          if (await store.exists(output)) break;
+        }
+      }
+      if (!(await store.exists(output))) throw Error("Missing output");
+      return Response.json({ urls: [await store.get(output)] });
+    } finally {
+      await client.close();
+    }
+  } catch {
+    if (!created) await refundLiveJob(w.id, id);
+    return fail(
+      created ? "Shot interrupted. Check the spot run before retrying." : "No sandbox started. Credits returned.",
+      502,
+    );
+  }
+}

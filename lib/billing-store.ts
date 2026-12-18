@@ -1,3 +1,4 @@
+import postgres from "postgres";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -110,8 +111,42 @@ export function toPublic(account: WorkspaceAccount): PublicAccount {
   };
 }
 
+let db: ReturnType<typeof postgres> | undefined;
+async function transact<T>(workspace: string, fn: (data: BillingFile) => T, session?: string): Promise<T> {
+  if (!process.env.DATABASE_URL) {
+    if (process.env.NODE_ENV === "production") throw new Error("Postgres is required.");
+    return withLock(() => {
+      const data = readFile();
+      const result = fn(data);
+      writeFile(data);
+      return result;
+    });
+  }
+  db ??= postgres(process.env.DATABASE_URL, { prepare: false, max: 4 });
+  return (await db.begin(async (sql) => {
+    await sql`INSERT INTO studio_accounts VALUES (${workspace},${JSON.stringify(blank(workspace))}::text::jsonb) ON CONFLICT DO NOTHING`;
+    const [row] = await sql`SELECT state FROM studio_accounts WHERE workspace=${workspace} FOR UPDATE`;
+    const account: WorkspaceAccount = row.state;
+    const before = account.ledger.length;
+    const data: BillingFile = { workspaces: { [workspace]: account }, sessions: {}, pending: {} };
+    if (session) {
+      const [prior] = await sql`SELECT workspace,id,entry FROM studio_entries WHERE session_id=${session}`;
+      if (prior) {
+        if (prior.workspace !== workspace) throw new Error("Checkout owner mismatch");
+        data.sessions[session] = { workspaceId: workspace, entryId: prior.id, packId: prior.entry.packId };
+      }
+    }
+    const result = fn(data);
+    for (const entry of account.ledger.slice(before)) {
+      await sql`INSERT INTO studio_entries(id,workspace,session_id,entry) VALUES(${entry.id},${workspace},${entry.sessionId ?? null},${JSON.stringify(entry)}::text::jsonb)`;
+    }
+    if (account.ledger.length !== before)
+      await sql`UPDATE studio_accounts SET state=${JSON.stringify(account)}::text::jsonb WHERE workspace=${workspace}`;
+    return result;
+  })) as T;
+}
 export function readAccount(workspaceId: string): Promise<PublicAccount> {
-  return withLock(() => toPublic(accountOf(readFile(), workspaceId)));
+  return transact(workspaceId, (data) => toPublic(accountOf(data, workspaceId)));
 }
 
 export function grantPack(
@@ -119,30 +154,33 @@ export function grantPack(
   packId: PackId,
   sessionId: string,
 ): Promise<{ account: PublicAccount; replay: boolean }> {
-  return withLock(() => {
-    const data = readFile();
-    const prior = data.sessions[sessionId];
-    if (prior) return { account: toPublic(accountOf(data, prior.workspaceId)), replay: true };
-    const pack = packById(packId);
-    if (!pack) throw new Error("Unknown credit pack.");
-    const account = accountOf(data, workspaceId);
-    const entry: LedgerEntry = {
-      id: randomBytes(8).toString("hex"),
-      at: new Date().toISOString(),
-      kind: "grant",
-      credits: pack.credits,
-      packId,
-      sessionId,
-      note: `${pack.name} · $${pack.priceUsd}`,
-    };
-    account.credits += pack.credits;
-    if (!account.purchasedPacks.includes(packId)) account.purchasedPacks.push(packId);
-    account.ledger.push(entry);
-    data.sessions[sessionId] = { workspaceId, packId, entryId: entry.id };
-    delete data.pending[sessionId];
-    writeFile(data);
-    return { account: toPublic(account), replay: false };
-  });
+  return transact(
+    workspaceId,
+    (data) => {
+      const prior = data.sessions[sessionId];
+      if (prior) return { account: toPublic(accountOf(data, prior.workspaceId)), replay: true };
+      const pack = packById(packId);
+      if (!pack) throw new Error("Unknown credit pack.");
+      const account = accountOf(data, workspaceId);
+      const entry: LedgerEntry = {
+        id: randomBytes(8).toString("hex"),
+        at: new Date().toISOString(),
+        kind: "grant",
+        credits: pack.credits,
+        packId,
+        sessionId,
+        note: `${pack.name} · $${pack.priceUsd}`,
+      };
+      account.credits += pack.credits;
+      if (!account.purchasedPacks.includes(packId)) account.purchasedPacks.push(packId);
+      account.ledger.push(entry);
+      data.sessions[sessionId] = { workspaceId, packId, entryId: entry.id };
+      delete data.pending[sessionId];
+
+      return { account: toPublic(account), replay: false };
+    },
+    sessionId,
+  );
 }
 
 export function openTestCheckout(workspaceId: string, packId: PackId): Promise<{ sessionId: string; packId: PackId }> {
@@ -197,11 +235,16 @@ export function commitLiveJob(
   workspaceId: string,
   quote: JobQuote,
   jobId: string,
-): Promise<{ ok: true; mode: "free" | "paid"; credits: number; watermark: boolean; replay: boolean } | { ok: false; error: string }> {
-  return withLock(() => {
-    const data = readFile();
+  expected?: number,
+): Promise<
+  | { ok: true; mode: "free" | "paid"; credits: number; watermark: boolean; replay: boolean }
+  | { ok: false; error: string }
+> {
+  return transact(workspaceId, (data) => {
     const account = accountOf(data, workspaceId);
-    const existing = account.ledger.find((entry) => entry.jobId === jobId && (entry.kind === "spend" || entry.kind === "starter"));
+    const existing = account.ledger.find(
+      (entry) => entry.jobId === jobId && (entry.kind === "spend" || entry.kind === "starter"),
+    );
     if (existing && !account.ledger.some((entry) => entry.jobId === jobId && entry.kind === "refund")) {
       return {
         ok: true as const,
@@ -217,6 +260,8 @@ export function commitLiveJob(
       entitlements: entitlementsFromPacks(account.purchasedPacks),
     });
     if (!decision.ok) return decision;
+    if (expected !== undefined && decision.credits !== expected)
+      return { ok: false as const, error: "Balance changed. Review the updated quote." };
     if (decision.mode === "free") {
       account.freeStarterJobs -= 1;
       account.ledger.push({
@@ -238,18 +283,19 @@ export function commitLiveJob(
         note: `${quote.label} · ${decision.credits} credits`,
       });
     }
-    writeFile(data);
+
     return { ok: true, mode: decision.mode, credits: decision.credits, watermark: decision.watermark, replay: false };
   });
 }
 
 export function refundLiveJob(workspaceId: string, jobId: string): Promise<void> {
-  return withLock(() => {
-    const data = readFile();
+  return transact(workspaceId, (data) => {
     const account = data.workspaces[workspaceId];
     if (!account) return;
     if (account.ledger.some((entry) => entry.jobId === jobId && entry.kind === "refund")) return;
-    const spent = account.ledger.find((entry) => entry.jobId === jobId && (entry.kind === "spend" || entry.kind === "starter"));
+    const spent = account.ledger.find(
+      (entry) => entry.jobId === jobId && (entry.kind === "spend" || entry.kind === "starter"),
+    );
     if (!spent) return;
     if (spent.kind === "starter") account.freeStarterJobs += 1;
     else account.credits += Math.abs(spent.credits);
@@ -261,6 +307,5 @@ export function refundLiveJob(workspaceId: string, jobId: string): Promise<void>
       jobId,
       note: "Spot launch did not start. Credits returned.",
     });
-    writeFile(data);
   });
 }

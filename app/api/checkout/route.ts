@@ -46,7 +46,11 @@ async function createStripeSession(input: {
     },
     body,
   });
-  const payload = (await response.json()) as { id?: string; url?: string; error?: { message?: string; param?: string } };
+  const payload = (await response.json()) as {
+    id?: string;
+    url?: string;
+    error?: { message?: string; param?: string };
+  };
   return { ok: response.ok, payload };
 }
 
@@ -59,12 +63,18 @@ export async function POST(request: Request) {
   } catch {
     return NextResponse.json({ error: "Checkout body must be JSON." }, { status: 400 });
   }
-  if (!body || typeof body !== "object") return NextResponse.json({ error: "Checkout body must be an object." }, { status: 400 });
+  if (!body || typeof body !== "object")
+    return NextResponse.json({ error: "Checkout body must be an object." }, { status: 400 });
   const record = body as { packId?: unknown; confirm?: unknown; sessionId?: unknown };
   const stripeKey = process.env.STRIPE_SECRET_KEY;
+  if (stripeKey && process.env.ENABLE_STUDIO_CHECKOUT !== "true")
+    return NextResponse.json({ error: "Studio checkout is awaiting approval." }, { status: 409 });
+  if (!stripeKey && (process.env.NODE_ENV === "production" || process.env.DATABASE_URL || process.env.DAYTONA_API_KEY))
+    return NextResponse.json({ error: "Simulated checkout is local only." }, { status: 409 });
 
   if (record.confirm === true) {
-    if (stripeKey) return NextResponse.json({ error: "Test checkout is off while Stripe is configured." }, { status: 409 });
+    if (stripeKey)
+      return NextResponse.json({ error: "Test checkout is off while Stripe is configured." }, { status: 409 });
     if (typeof record.sessionId !== "string" || !record.sessionId.startsWith("cs_test_")) {
       return NextResponse.json({ error: "Test checkout session is missing." }, { status: 400 });
     }
@@ -90,7 +100,7 @@ export async function POST(request: Request) {
     });
   }
 
-  const origin = originOf(request);
+  const origin = process.env.NODE_ENV === "production" ? "https://studio.dollargif.com" : originOf(request);
   const base = {
     key: stripeKey,
     packId: pack.id,

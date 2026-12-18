@@ -1,34 +1,17 @@
-import type { Metadata } from "next";
-import { Bricolage_Grotesque, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import "@fontsource-variable/big-shoulders/index.css";
+import "@fontsource-variable/instrument-sans/index.css";
+import "@fontsource/ibm-plex-mono/latin-600.css";
 import "./globals.css";
 
-const display = Bricolage_Grotesque({
-  subsets: ["latin"],
-  variable: "--font-display",
-  weight: ["500", "700", "800"],
-});
-
-const ui = Plus_Jakarta_Sans({
-  subsets: ["latin"],
-  variable: "--font-ui",
-  weight: ["400", "500", "600", "700"],
-});
-
-const mono = JetBrains_Mono({
-  subsets: ["latin"],
-  variable: "--font-mono",
-  weight: ["500", "700"],
-});
-
-export const metadata: Metadata = {
-  title: "HearthCut",
-  description: "Browser edit bay with Daytona spot GPU pipelines for ComfyUI and FFmpeg.",
+export const metadata = {
+  title: "HearthCut | DollarGIF Studio",
+  description: "Cut a reel, retake a beat and finish a loop in your browser.",
 };
-
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export const viewport = { themeColor: "#03040a" };
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
-      <body className={`${display.variable} ${ui.variable} ${mono.variable}`}>{children}</body>
+      <body>{children}</body>
     </html>
   );
 }
