@@ -1,0 +1,1022 @@
+"use client";
+
+import { synthesizeBeatBed } from "@/engine/demo-audio";
+import { paintFramed, paintIdle } from "@/engine/frame";
+import { paintRecipe } from "@/engine/recipes";
+import type { RecipeId } from "@/engine/recipes";
+import { detectBeats, waveformPeaks } from "@/lib/beats";
+import { estimateJob } from "@/lib/estimate";
+import { deliverySize } from "@/lib/plan";
+import { STAGES } from "@/lib/models";
+import { applyTemplateClips, templateById } from "@/lib/templates";
+import {
+  createId,
+  layoutTrack,
+  moveClip,
+  removeClip,
+  reorderClip,
+  splitAtTime,
+  trackDuration,
+  trimClip,
+} from "@/lib/timeline";
+import type { Clip } from "@/lib/timeline";
+import type { AspectId, JobManifest, JobRecord, StageId } from "@/lib/types";
+import { useEffect, useMemo, useRef, useState } from "react";
+
+export interface Asset {
+  id: string;
+  name: string;
+  kind: "video" | "audio";
+  duration: number;
+  width: number;
+  height: number;
+  recipe?: RecipeId;
+  url?: string;
+}
+
+interface Transport {
+  time: number;
+  playing: boolean;
+  rate: number;
+}
+
+const INITIAL_STAGES = STAGES.map((stage) => ({ id: stage.id, enabled: false }));
+
+function typingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable;
+}
+
+function pieceAt(clips: Clip[], time: number): string | null {
+  const laid = layoutTrack(clips);
+  return laid.find((clip) => time >= clip.start && time <= clip.end)?.id ?? laid[0]?.id ?? null;
+}
+
+function clipAt(clips: ReturnType<typeof layoutTrack>, time: number) {
+  if (clips.length === 0) return null;
+  const hit = clips.find((clip) => time >= clip.start && time < clip.end - 0.0001);
+  if (hit) return hit;
+  const last = clips[clips.length - 1];
+  if (time >= last.end - 0.05) return last;
+  return null;
+}
+
+function previewScale(aspect: AspectId): number {
+  if (aspect === "9:16") return 0.4;
+  return 0.5;
+}
+
+export function useEditor() {
+  const [projectName, setProjectName] = useState("Untitled Reel");
+  const [aspect, setAspectState] = useState<AspectId>("1:1");
+  const [fps, setFps] = useState<30 | 60>(30);
+  const [assets, setAssets] = useState<Asset[]>([]);
+  const [videoClips, setVideoClips] = useState<Clip[]>([]);
+  const [audioClips, setAudioClips] = useState<Clip[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [stages, setStages] = useState(INITIAL_STAGES);
+  const [captionText, setCaptionText] = useState("");
+  const [guides, setGuides] = useState(true);
+  const [contactSheet, setContactSheet] = useState(false);
+  const [coverFrame, setCoverFrame] = useState(true);
+  const [status, setStatus] = useState("BAY IS EMPTY");
+  const [playing, setPlaying] = useState(false);
+  const [rate, setRate] = useState(1);
+  const [time, setTime] = useState(0);
+  const [beatsByAsset, setBeatsByAsset] = useState<Record<string, number[]>>({});
+  const [peaksByAsset, setPeaksByAsset] = useState<Record<string, number[]>>({});
+  const [busy, setBusy] = useState<null | "demo" | "export" | "job">(null);
+  const [exportProgress, setExportProgress] = useState(0);
+  const [job, setJob] = useState<JobRecord | null>(null);
+  const [jobError, setJobError] = useState("");
+  const [registry, setRegistry] = useState<"loading" | "live" | "offline">("loading");
+  const [daytonaConfigured, setDaytonaConfigured] = useState(false);
+  const [creditCapUsd, setCreditCapUsd] = useState(5);
+  const [capOverride, setCapOverride] = useState<number | null>(null);
+  const [meter, setMeter] = useState(0);
+
+  const transport = useRef<Transport>({ time: 0, playing: false, rate: 1 });
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const sinkRef = useRef<HTMLDivElement>(null);
+  const buffers = useRef(new Map<string, AudioBuffer>());
+  const videos = useRef(new Map<string, HTMLVideoElement>());
+  const activeVideo = useRef<HTMLVideoElement | null>(null);
+  const scratch = useRef<HTMLCanvasElement | null>(null);
+  const audioCtx = useRef<AudioContext | null>(null);
+  const analyser = useRef<AnalyserNode | null>(null);
+  const audioNodes = useRef<AudioBufferSourceNode[]>([]);
+  const exportingRef = useRef(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const timelineBeats = useMemo(() => {
+    const beats: number[] = [];
+    for (const clip of layoutTrack(audioClips)) {
+      for (const beat of beatsByAsset[clip.assetId] ?? []) {
+        if (beat >= clip.inPoint && beat <= clip.outPoint) beats.push(clip.start + (beat - clip.inPoint));
+      }
+    }
+    return beats;
+  }, [audioClips, beatsByAsset]);
+
+  const dataRef = useRef({
+    assets,
+    videoClips,
+    audioClips,
+    aspect,
+    stages,
+    captionText,
+    guides,
+    timelineBeats,
+  });
+  dataRef.current = { assets, videoClips, audioClips, aspect, stages, captionText, guides, timelineBeats };
+
+  const activeCap = capOverride ?? creditCapUsd;
+  const enabledStages = stages.filter((stage) => stage.enabled).map((stage) => stage.id);
+  const videoDuration = trackDuration(videoClips);
+  const programDuration = Math.max(videoDuration, trackDuration(audioClips));
+  const estimate = useMemo(
+    () => estimateJob(videoDuration, enabledStages, activeCap),
+    [videoDuration, enabledStages, activeCap],
+  );
+
+  function fonts() {
+    const styles = getComputedStyle(document.body);
+    const read = (name: string, fallback: string) => styles.getPropertyValue(name).trim() || fallback;
+    return {
+      display: read("--font-display", "sans-serif"),
+      ui: read("--font-ui", "sans-serif"),
+      mono: read("--font-mono", "monospace"),
+    };
+  }
+
+  function scratchCanvas() {
+    if (!scratch.current) {
+      const canvas = document.createElement("canvas");
+      canvas.width = 540;
+      canvas.height = 960;
+      scratch.current = canvas;
+    }
+    return scratch.current;
+  }
+
+  function ensureVideo(asset: Asset): HTMLVideoElement | null {
+    if (!asset.url) return null;
+    let video = videos.current.get(asset.id);
+    if (!video) {
+      video = document.createElement("video");
+      video.src = asset.url;
+      video.muted = true;
+      video.playsInline = true;
+      video.preload = "auto";
+      video.crossOrigin = "anonymous";
+      sinkRef.current?.appendChild(video);
+      videos.current.set(asset.id, video);
+    }
+    return video;
+  }
+
+  function getAudio() {
+    if (!audioCtx.current) {
+      const context = new AudioContext();
+      const node = context.createAnalyser();
+      node.fftSize = 256;
+      node.connect(context.destination);
+      audioCtx.current = context;
+      analyser.current = node;
+    }
+    return audioCtx.current;
+  }
+
+  function stopAudio() {
+    for (const node of audioNodes.current) {
+      try {
+        node.stop();
+      } catch {
+        /* already stopped */
+      }
+      node.disconnect();
+    }
+    audioNodes.current = [];
+  }
+
+  function startAudio(from: number) {
+    if (transport.current.rate !== 1 || !transport.current.playing) return;
+    const context = getAudio();
+    void context.resume();
+    stopAudio();
+    const output = analyser.current;
+    if (!output) return;
+    const schedule = (buffer: AudioBuffer, clip: ReturnType<typeof layoutTrack>[number]) => {
+      const delay = Math.max(0, clip.start - from);
+      const offset = clip.inPoint + Math.max(0, from - clip.start);
+      const remaining = clip.outPoint - offset;
+      if (remaining <= 0.02) return;
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      const gain = context.createGain();
+      gain.gain.value = clip.volume;
+      source.connect(gain);
+      gain.connect(output);
+      source.start(context.currentTime + delay, Math.max(0, offset), remaining);
+      audioNodes.current.push(source);
+    };
+    for (const clip of layoutTrack(dataRef.current.audioClips)) {
+      const buffer = buffers.current.get(clip.assetId);
+      if (buffer) schedule(buffer, clip);
+    }
+    for (const clip of layoutTrack(dataRef.current.videoClips)) {
+      const buffer = buffers.current.get(clip.assetId);
+      if (buffer) schedule(buffer, clip);
+    }
+  }
+
+  function renderInto(canvas: HTMLCanvasElement, at: number, scale: number) {
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const data = dataRef.current;
+    const size = deliverySize(data.aspect);
+    const width = Math.max(2, Math.round(size.w * scale));
+    const height = Math.max(2, Math.round(size.h * scale));
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    const laid = layoutTrack(data.videoClips);
+    const clip = clipAt(laid, at);
+    const blurFill = data.stages.some((stage) => stage.id === "square-frame" && stage.enabled);
+    const duration = trackDuration(data.videoClips);
+    const caption = data.captionText.trim();
+    const showCaption = Boolean(caption) && at >= 0.35 && at <= Math.max(0.7, duration - 0.2);
+    let beat = 0;
+    for (const marker of data.timelineBeats) {
+      const distance = Math.abs(marker - at);
+      if (distance < 0.09) beat = Math.max(beat, 1 - distance / 0.09);
+    }
+    if (!clip) {
+      paintIdle(ctx);
+      return;
+    }
+    const asset = data.assets.find((item) => item.id === clip.assetId);
+    if (!asset) {
+      paintIdle(ctx);
+      return;
+    }
+    const local = Math.min(clip.outPoint - 0.001, clip.inPoint + Math.max(0, Math.min(at, clip.end) - clip.start));
+    const frameFonts = fonts();
+    const options = {
+      blurFill,
+      caption: showCaption ? caption : null,
+      guides: data.guides,
+      beat,
+      aspect: data.aspect,
+      fonts: frameFonts,
+    };
+    if (asset.recipe) {
+      const plate = scratchCanvas();
+      const plateCtx = plate.getContext("2d");
+      if (!plateCtx) return;
+      paintRecipe(plateCtx, asset.recipe, local, frameFonts);
+      paintFramed(ctx, plate, plate.width, plate.height, clip.grade, options);
+      return;
+    }
+    const video = ensureVideo(asset);
+    if (!video) {
+      paintIdle(ctx);
+      return;
+    }
+    const playingNow = transport.current.playing && transport.current.rate === 1 && !exportingRef.current;
+    if (activeVideo.current && activeVideo.current !== video) activeVideo.current.pause();
+    activeVideo.current = video;
+    if (video.readyState >= 2) {
+      const drift = Math.abs(video.currentTime - local);
+      if (playingNow) {
+        if (video.paused) {
+          if (drift > 0.08) video.currentTime = local;
+          void video.play().catch(() => undefined);
+        } else if (drift > 0.35) video.currentTime = local;
+      } else if (drift > 0.045) {
+        video.pause();
+        video.currentTime = local;
+      }
+      paintFramed(ctx, video, video.videoWidth || asset.width, video.videoHeight || asset.height, clip.grade, options);
+    } else {
+      if (Math.abs((video.currentTime || 0) - local) > 0.05) video.currentTime = local;
+      paintIdle(ctx);
+    }
+  }
+
+  function publishTime(next: number) {
+    transport.current.time = next;
+    setTime(next);
+  }
+
+  function programLength() {
+    const data = dataRef.current;
+    return Math.max(trackDuration(data.videoClips), trackDuration(data.audioClips));
+  }
+
+  function pause() {
+    transport.current.playing = false;
+    transport.current.rate = 1;
+    setPlaying(false);
+    setRate(1);
+    stopAudio();
+    activeVideo.current?.pause();
+    setMeter(0);
+  }
+
+  function playFrom(from: number) {
+    const length = programLength();
+    if (length <= 0) {
+      setStatus("LOAD A REEL FIRST");
+      return;
+    }
+    const next = from >= length - 0.02 ? 0 : from;
+    transport.current.time = next;
+    transport.current.playing = true;
+    transport.current.rate = 1;
+    setTime(next);
+    setPlaying(true);
+    setRate(1);
+    startAudio(next);
+  }
+
+  function togglePlay() {
+    if (transport.current.playing) pause();
+    else playFrom(transport.current.time);
+  }
+
+  function seek(next: number, resumeAudio = false) {
+    const length = programLength();
+    const clamped = Math.min(Math.max(0, next), length);
+    publishTime(clamped);
+    if (transport.current.playing && transport.current.rate === 1 && resumeAudio) startAudio(clamped);
+  }
+
+  function shuttle(direction: -1 | 0 | 1) {
+    if (direction === 0) {
+      pause();
+      setStatus("HOLD");
+      return;
+    }
+    if (programLength() <= 0) {
+      setStatus("LOAD A REEL FIRST");
+      return;
+    }
+    const current = transport.current;
+    const continuing = current.playing && Math.sign(current.rate) === direction;
+    const nextRate = continuing ? Math.min(8, Math.max(-8, current.rate * 2)) : direction;
+    current.playing = true;
+    current.rate = nextRate;
+    setPlaying(true);
+    setRate(nextRate);
+    if (nextRate === 1) startAudio(current.time);
+    else stopAudio();
+    setStatus(nextRate < 0 ? `REVERSE ${Math.abs(nextRate)}X` : `FORWARD ${nextRate}X`);
+  }
+
+  function splitAtPlayhead() {
+    const at = transport.current.time;
+    const videoHit = layoutTrack(videoClips).some((clip) => at > clip.start + 0.12 && at < clip.end - 0.12);
+    if (videoHit) {
+      const result = splitAtTime(videoClips, at);
+      if (result.split) {
+        setVideoClips(result.clips);
+        setSelectedId(pieceAt(result.clips, at));
+        setStatus("SPLIT PICTURE AT THE PLAYHEAD");
+        return;
+      }
+    }
+    const audioHit = layoutTrack(audioClips).some((clip) => at > clip.start + 0.12 && at < clip.end - 0.12);
+    if (audioHit) {
+      const result = splitAtTime(audioClips, at);
+      if (result.split) {
+        setAudioClips(result.clips);
+        setSelectedId(pieceAt(result.clips, at));
+        setStatus("SPLIT AUDIO AT THE PLAYHEAD");
+        return;
+      }
+    }
+    setStatus("PARK THE PLAYHEAD INSIDE A CLIP");
+  }
+
+  function deleteSelected() {
+    const exists = videoClips.some((clip) => clip.id === selectedId) || audioClips.some((clip) => clip.id === selectedId);
+    if (!selectedId || !exists) {
+      setStatus("SELECT A CLIP");
+      setSelectedId(null);
+      return;
+    }
+    setVideoClips((clips) => removeClip(clips, selectedId));
+    setAudioClips((clips) => removeClip(clips, selectedId));
+    setSelectedId(null);
+    setStatus("CLIP LIFTED");
+  }
+
+  function selectedClip(): { clip: Clip; track: "video" | "audio" } | null {
+    const video = videoClips.find((clip) => clip.id === selectedId);
+    if (video) return { clip: video, track: "video" };
+    const audio = audioClips.find((clip) => clip.id === selectedId);
+    if (audio) return { clip: audio, track: "audio" };
+    return null;
+  }
+
+  function assetFor(id: string) {
+    return assets.find((asset) => asset.id === id);
+  }
+
+  async function loadDemo() {
+    if (busy) return;
+    setBusy("demo");
+    setStatus("CUTTING THE DEMO REEL");
+    try {
+      const duration = 8;
+      const bed = await synthesizeBeatBed(duration, 100);
+      const peaks = waveformPeaks(bed.buffer.getChannelData(0), 96);
+      const audioId = createId("asset");
+      buffers.current.set(audioId, bed.buffer);
+      const pictures: Asset[] = [
+        { id: createId("asset"), name: "Phosphor Bars", kind: "video", duration: 2.6, width: 1080, height: 1920, recipe: "phosphor-bars" },
+        { id: createId("asset"), name: "Volt Lattice", kind: "video", duration: 2.7, width: 1080, height: 1920, recipe: "volt-lattice" },
+        { id: createId("asset"), name: "Tape Sweep", kind: "video", duration: 2.7, width: 1080, height: 1920, recipe: "tape-sweep" },
+      ];
+      const audioAsset: Asset = {
+        id: audioId,
+        name: "Kick Bed",
+        kind: "audio",
+        duration: bed.buffer.duration,
+        width: 0,
+        height: 0,
+      };
+      const makeClip = (asset: Asset): Clip => ({
+        id: createId("clip"),
+        assetId: asset.id,
+        inPoint: 0,
+        outPoint: asset.kind === "audio" ? duration : asset.duration,
+        grade: { contrast: 1.04, saturation: 1.08, sharpen: 0.12 },
+        volume: asset.kind === "audio" ? 0.9 : 1,
+      });
+      pause();
+      publishTime(0);
+      for (const asset of assets) {
+        if (asset.url) URL.revokeObjectURL(asset.url);
+      }
+      videos.current.forEach((video) => video.remove());
+      videos.current.clear();
+      buffers.current.clear();
+      buffers.current.set(audioId, bed.buffer);
+      setAssets([...pictures, audioAsset]);
+      setVideoClips(pictures.map(makeClip));
+      setAudioClips([makeClip(audioAsset)]);
+      setBeatsByAsset((current) => ({ ...current, [audioId]: bed.beats }));
+      setPeaksByAsset((current) => ({ ...current, [audioId]: peaks }));
+      setAspectState("1:1");
+      setFps(30);
+      setStages(STAGES.map((stage) => ({ id: stage.id, enabled: ["square-frame", "loudnorm-mix", "beat-sync"].includes(stage.id) })));
+      setCaptionText("HEARTHCUT");
+      setGuides(true);
+      setCoverFrame(true);
+      setContactSheet(false);
+      setSelectedId(null);
+      setProjectName("Demo Reel");
+      setStatus("DEMO REEL PARKED · SPACE TO ROLL");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message.toUpperCase() : "DEMO REEL FAILED");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function addFiles(list: FileList | File[]) {
+    const files = [...list];
+    for (const file of files) {
+      const audio = file.type.startsWith("audio") || /\.(mp3|wav|m4a|aac|ogg|flac)$/i.test(file.name);
+      const video = file.type.startsWith("video") || /\.(mp4|webm|mov|m4v)$/i.test(file.name);
+      if (!audio && !video) {
+        setStatus("USE MP4, WEBM, MOV, MP3, OR WAV");
+        continue;
+      }
+      const url = URL.createObjectURL(file);
+      try {
+        if (audio) {
+          const context = getAudio();
+          const buffer = await context.decodeAudioData(await file.arrayBuffer());
+          const asset: Asset = {
+            id: createId("asset"),
+            name: file.name,
+            kind: "audio",
+            duration: buffer.duration,
+            width: 0,
+            height: 0,
+            url,
+          };
+          buffers.current.set(asset.id, buffer);
+          const beats = detectBeats(buffer.getChannelData(0), buffer.sampleRate);
+          const peaks = waveformPeaks(buffer.getChannelData(0), 96);
+          setAssets((current) => [...current, asset]);
+          setAudioClips((current) => [
+            ...current,
+            { id: createId("clip"), assetId: asset.id, inPoint: 0, outPoint: buffer.duration, grade: { contrast: 1, saturation: 1, sharpen: 0 }, volume: 0.9 },
+          ]);
+          setBeatsByAsset((current) => ({ ...current, [asset.id]: beats }));
+          setPeaksByAsset((current) => ({ ...current, [asset.id]: peaks }));
+          setStatus(`BED IN · ${file.name.toUpperCase()}`);
+        } else {
+          const meta = await probeVideo(url);
+          let buffer: AudioBuffer | null = null;
+          try {
+            buffer = await getAudio().decodeAudioData(await file.arrayBuffer());
+          } catch {
+            buffer = null;
+          }
+          const asset: Asset = {
+            id: createId("asset"),
+            name: file.name,
+            kind: "video",
+            duration: meta.duration,
+            width: meta.width,
+            height: meta.height,
+            url,
+          };
+          if (buffer) {
+            buffers.current.set(asset.id, buffer);
+            setPeaksByAsset((current) => ({
+              ...current,
+              [asset.id]: waveformPeaks(buffer.getChannelData(0), 64),
+            }));
+          }
+          setAssets((current) => [...current, asset]);
+          setVideoClips((current) => [
+            ...current,
+            {
+              id: createId("clip"),
+              assetId: asset.id,
+              inPoint: 0,
+              outPoint: meta.duration,
+              grade: { contrast: 1, saturation: 1, sharpen: 0 },
+              volume: 1,
+            },
+          ]);
+          setStatus(`PICTURE IN · ${file.name.toUpperCase()}`);
+        }
+      } catch {
+        URL.revokeObjectURL(url);
+        setStatus(`COULD NOT DECODE ${file.name.toUpperCase()}`);
+      }
+    }
+  }
+
+  function manifest(): JobManifest {
+    const clips = [
+      ...layoutTrack(videoClips).map((clip) => toManifestClip(clip, "video")),
+      ...layoutTrack(audioClips).map((clip) => toManifestClip(clip, "audio")),
+    ];
+    const caption = captionText.trim();
+    return {
+      projectName,
+      aspect,
+      fps,
+      clips,
+      captions: caption ? [{ text: caption, start: 0.35, end: Math.max(0.7, videoDuration - 0.2) }] : [],
+      stages: enabledStages,
+      beatMarkers: timelineBeats,
+      contactSheet,
+      coverFrame,
+      creditCapUsd: activeCap,
+    };
+  }
+
+  function toManifestClip(clip: ReturnType<typeof layoutTrack>[number], track: "video" | "audio") {
+    const asset = assetFor(clip.assetId);
+    return {
+      id: clip.id,
+      name: asset?.name ?? "Clip",
+      track,
+      start: clip.start,
+      inPoint: clip.inPoint,
+      outPoint: clip.outPoint,
+      width: asset?.width || undefined,
+      height: asset?.height || undefined,
+      hasAudio: track === "video" && buffers.current.has(clip.assetId),
+      grade: clip.grade,
+      volume: clip.volume,
+    };
+  }
+
+  async function runJob(mode: "dry-run" | "live") {
+    if (busy) return;
+    if (videoClips.length === 0) {
+      setStatus("ADD A PICTURE BEFORE THE JOB");
+      return;
+    }
+    setBusy("job");
+    setJobError("");
+    try {
+      const response = await fetch("/api/jobs", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mode, manifest: manifest() }),
+      });
+      const payload = (await response.json()) as JobRecord & { error?: string };
+      if (payload.plan) setJob(payload);
+      if (!response.ok) {
+        setJobError(payload.error || "JOB REJECTED");
+        setStatus(payload.error || "JOB REJECTED");
+      } else {
+        setStatus(mode === "dry-run" ? "DRY RUN LOCKED · $0" : "SPOT RUN COMPLETE");
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "JOB REQUEST FAILED";
+      setJobError(message);
+      setStatus(message.toUpperCase());
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function exportWebm() {
+    if (busy) return;
+    const length = videoDuration;
+    if (length < 0.25) {
+      setStatus("ADD A PICTURE BEFORE EXPORT");
+      return;
+    }
+    if (typeof MediaRecorder === "undefined") {
+      setStatus("THIS BROWSER HAS NO MEDIARECORDER");
+      return;
+    }
+    pause();
+    exportingRef.current = true;
+    setBusy("export");
+    setExportProgress(0);
+    const exportCanvas = document.createElement("canvas");
+    exportCanvas.className = "export-plate";
+    document.body.appendChild(exportCanvas);
+    const mime = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"].find((type) =>
+      MediaRecorder.isTypeSupported(type),
+    );
+    try {
+      renderInto(exportCanvas, 0, 1);
+      const stream = exportCanvas.captureStream(0);
+      const videoTrack = stream.getVideoTracks()[0] as MediaStreamTrack & { requestFrame?: () => void };
+      const captureFrame = () => videoTrack.requestFrame?.();
+      captureFrame();
+      const mix = new AudioContext();
+      const destination = mix.createMediaStreamDestination();
+      let hasAudio = false;
+      const schedule = (buffer: AudioBuffer, clip: ReturnType<typeof layoutTrack>[number]) => {
+        const source = mix.createBufferSource();
+        source.buffer = buffer;
+        const gain = mix.createGain();
+        gain.gain.value = clip.volume;
+        source.connect(gain);
+        gain.connect(destination);
+        source.start(mix.currentTime + clip.start, clip.inPoint, clip.outPoint - clip.inPoint);
+        hasAudio = true;
+      };
+      for (const clip of layoutTrack(audioClips)) {
+        const buffer = buffers.current.get(clip.assetId);
+        if (buffer) schedule(buffer, clip);
+      }
+      for (const clip of layoutTrack(videoClips)) {
+        const buffer = buffers.current.get(clip.assetId);
+        if (buffer) schedule(buffer, clip);
+      }
+      if (hasAudio) {
+        const track = destination.stream.getAudioTracks()[0];
+        if (track) stream.addTrack(track);
+      }
+      const recorder = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 8_000_000 } : undefined);
+      const chunks: Blob[] = [];
+      recorder.ondataavailable = (event) => {
+        if (event.data.size) chunks.push(event.data);
+      };
+      const stopped = new Promise<void>((resolve) => {
+        recorder.onstop = () => resolve();
+      });
+      recorder.start(200);
+      const started = performance.now();
+      let lastCapture = 0;
+      await new Promise<void>((resolve) => {
+        const step = () => {
+          const elapsed = (performance.now() - started) / 1000;
+          const at = Math.min(length, elapsed);
+          renderInto(exportCanvas, at, 1);
+          if (elapsed - lastCapture >= 1 / 30) {
+            captureFrame();
+            lastCapture = elapsed;
+          }
+          setExportProgress(at / length);
+          publishTime(at);
+          if (elapsed >= length) resolve();
+          else requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      });
+      recorder.stop();
+      await stopped;
+      await mix.close();
+      const blob = new Blob(chunks, { type: recorder.mimeType || "video/webm" });
+      downloadBlob(blob, `${slug(projectName)}.webm`);
+      setStatus("WEBM PREVIEW SAVED · $0");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message.toUpperCase() : "EXPORT FAILED");
+    } finally {
+      exportCanvas.remove();
+      exportingRef.current = false;
+      setBusy(null);
+      setExportProgress(0);
+    }
+  }
+
+  function applyTemplate(id: string) {
+    const template = templateById(id);
+    if (!template) return;
+    if (videoClips.length === 0) {
+      setStatus("LOAD PICTURE BEFORE A TEMPLATE");
+      return;
+    }
+    const next = applyTemplateClips(videoClips, template, timelineBeats, (assetId) => assetFor(assetId)?.duration ?? 30);
+    setVideoClips(next);
+    setAspectState(template.aspect);
+    setFps(template.fps);
+    setStages(STAGES.map((stage) => ({ id: stage.id, enabled: template.stages.includes(stage.id) })));
+    setCaptionText(template.caption);
+    setContactSheet(template.contactSheet);
+    setCoverFrame(template.coverFrame);
+    setStatus(`${template.name.toUpperCase()} ARMED`);
+  }
+
+  function toggleStage(id: StageId) {
+    const turningOn = !stages.find((stage) => stage.id === id)?.enabled;
+    setStages((current) => current.map((stage) => (stage.id === id ? { ...stage, enabled: !stage.enabled } : stage)));
+    if (id === "square-frame" && turningOn) setAspectState("1:1");
+    if (id === "rife" && turningOn) setFps(60);
+  }
+
+  function setAspect(next: AspectId) {
+    setAspectState(next);
+    if (next !== "1:1") {
+      setStages((current) => current.map((stage) => (stage.id === "square-frame" ? { ...stage, enabled: false } : stage)));
+    }
+  }
+
+  useEffect(() => {
+    let frame = 0;
+    let last = performance.now();
+    let lastPublish = 0;
+    let lastMeter = 0;
+    const loop = (now: number) => {
+      const current = transport.current;
+      if (current.playing && !exportingRef.current) {
+        const delta = Math.min(0.05, (now - last) / 1000);
+        let next = current.time + delta * current.rate;
+        const length = programLength();
+        if (next >= length) {
+          next = length;
+          current.playing = false;
+          current.rate = 1;
+          setPlaying(false);
+          setRate(1);
+          stopAudio();
+          activeVideo.current?.pause();
+        } else if (next <= 0) {
+          next = 0;
+          current.playing = false;
+          current.rate = 1;
+          setPlaying(false);
+          setRate(1);
+          stopAudio();
+        }
+        current.time = next;
+        if (now - lastPublish > 40) {
+          setTime(next);
+          lastPublish = now;
+        }
+      }
+      last = now;
+      const preview = canvasRef.current;
+      if (preview && !exportingRef.current) renderInto(preview, transport.current.time, previewScale(dataRef.current.aspect));
+      if (current.playing && analyser.current && now - lastMeter > 90) {
+        const bins = new Uint8Array(analyser.current.fftSize);
+        analyser.current.getByteTimeDomainData(bins);
+        let energy = 0;
+        for (const value of bins) {
+          const sample = (value - 128) / 128;
+          energy += sample * sample;
+        }
+        const level = Math.min(1, Math.sqrt(energy / bins.length) * 5);
+        setMeter(level);
+        lastMeter = now;
+      }
+      frame = requestAnimationFrame(loop);
+    };
+    frame = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(frame);
+    // The loop closes over refs. It is started once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const keys = useRef({ togglePlay, splitAtPlayhead, deleteSelected, shuttle });
+  keys.current = { togglePlay, splitAtPlayhead, deleteSelected, shuttle };
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.repeat || typingTarget(event.target)) return;
+      const key = event.key.toLowerCase();
+      if (event.code === "Space") {
+        event.preventDefault();
+        keys.current.togglePlay();
+      } else if (key === "s") {
+        event.preventDefault();
+        keys.current.splitAtPlayhead();
+      } else if (key === "delete" || key === "backspace") {
+        event.preventDefault();
+        keys.current.deleteSelected();
+      } else if (key === "j") keys.current.shuttle(-1);
+      else if (key === "k") keys.current.shuttle(0);
+      else if (key === "l") keys.current.shuttle(1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [modelsResponse, statusResponse] = await Promise.all([fetch("/api/models"), fetch("/api/status")]);
+        if (!modelsResponse.ok || !statusResponse.ok) throw new Error("registry");
+        const models = (await modelsResponse.json()) as { stages?: unknown[] };
+        const statusPayload = (await statusResponse.json()) as { daytonaConfigured?: boolean; creditCapUsd?: number };
+        if (cancelled) return;
+        if (!Array.isArray(models.stages) || models.stages.length !== STAGES.length) throw new Error("registry shape");
+        setRegistry("live");
+        setDaytonaConfigured(Boolean(statusPayload.daytonaConfigured));
+        if (typeof statusPayload.creditCapUsd === "number") setCreditCapUsd(statusPayload.creditCapUsd);
+      } catch {
+        if (!cancelled) setRegistry("offline");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    const owned = videos.current;
+    const stored = buffers.current;
+    return () => {
+      owned.forEach((video) => {
+        const src = video.currentSrc || video.src;
+        video.remove();
+        if (src.startsWith("blob:")) URL.revokeObjectURL(src);
+      });
+      owned.clear();
+      stored.clear();
+    };
+  }, []);
+
+  const laidVideo = layoutTrack(videoClips);
+  const laidAudio = layoutTrack(audioClips);
+  const selection = selectedClip();
+
+  return {
+    projectName,
+    setProjectName,
+    aspect,
+    setAspect,
+    fps,
+    setFps,
+    assets,
+    videoClips: laidVideo,
+    audioClips: laidAudio,
+    selectedId,
+    setSelectedId,
+    stages,
+    setStages,
+    captionText,
+    setCaptionText,
+    guides,
+    setGuides,
+    contactSheet,
+    setContactSheet,
+    coverFrame,
+    setCoverFrame,
+    status,
+    playing,
+    rate,
+    time,
+    timelineBeats,
+    peaksByAsset,
+    busy,
+    exportProgress,
+    job,
+    jobError,
+    registry,
+    daytonaConfigured,
+    creditCapUsd,
+    activeCap,
+    setCapOverride,
+    meter,
+    estimate,
+    canvasRef,
+    sinkRef,
+    fileRef,
+    programDuration,
+    selection,
+    assetFor,
+    loadDemo,
+    addFiles,
+    togglePlay,
+    seek,
+    shuttle,
+    splitAtPlayhead,
+    deleteSelected,
+    toggleStage,
+    applyTemplate,
+    runJob,
+    exportWebm,
+    reorderStages(from: number, to: number) {
+      setStages((current) => {
+        if (from === to || from < 0 || to < 0 || from >= current.length || to >= current.length) return current;
+        const next = current.slice();
+        const [item] = next.splice(from, 1);
+        next.splice(to, 0, item);
+        return next;
+      });
+    },
+    nudge(direction: -1 | 1) {
+      if (!selection) return;
+      if (selection.track === "video") setVideoClips((clips) => moveClip(clips, selection.clip.id, direction));
+      else setAudioClips((clips) => moveClip(clips, selection.clip.id, direction));
+    },
+    reorder(track: "video" | "audio", from: number, to: number) {
+      if (track === "video") setVideoClips((clips) => reorderClip(clips, from, to));
+      else setAudioClips((clips) => reorderClip(clips, from, to));
+    },
+    trim(id: string, edge: "in" | "out", value: number) {
+      const video = videoClips.find((clip) => clip.id === id);
+      const audio = audioClips.find((clip) => clip.id === id);
+      const asset = assetFor((video ?? audio)?.assetId ?? "");
+      const limit = asset?.duration ?? value;
+      if (video) setVideoClips((clips) => trimClip(clips, id, edge, value, limit));
+      if (audio) setAudioClips((clips) => trimClip(clips, id, edge, value, limit));
+    },
+    setGrade(partial: Partial<Clip["grade"]>) {
+      if (!selection || selection.track !== "video") return;
+      setVideoClips((clips) =>
+        clips.map((clip) => (clip.id === selection.clip.id ? { ...clip, grade: { ...clip.grade, ...partial } } : clip)),
+      );
+    },
+    setVolume(volume: number) {
+      if (!selection) return;
+      const apply = (clips: Clip[]) => clips.map((clip) => (clip.id === selection.clip.id ? { ...clip, volume } : clip));
+      if (selection.track === "video") setVideoClips(apply);
+      else setAudioClips(apply);
+    },
+    removeAsset(id: string) {
+      const asset = assetFor(id);
+      if (asset?.url) URL.revokeObjectURL(asset.url);
+      buffers.current.delete(id);
+      videos.current.get(id)?.remove();
+      videos.current.delete(id);
+      setAssets((current) => current.filter((item) => item.id !== id));
+      setVideoClips((clips) => clips.filter((clip) => clip.assetId !== id));
+      setAudioClips((clips) => clips.filter((clip) => clip.assetId !== id));
+    },
+  };
+}
+
+export type EditorController = ReturnType<typeof useEditor>;
+
+function probeVideo(url: string): Promise<{ duration: number; width: number; height: number }> {
+  return new Promise((resolve, reject) => {
+    const video = document.createElement("video");
+    video.preload = "metadata";
+    video.muted = true;
+    video.onloadedmetadata = () => {
+      const duration = video.duration;
+      if (!Number.isFinite(duration) || duration <= 0) {
+        reject(new Error("duration"));
+        return;
+      }
+      resolve({ duration, width: video.videoWidth || 1920, height: video.videoHeight || 1080 });
+    };
+    video.onerror = () => reject(new Error("unreadable"));
+    video.src = url;
+  });
+}
+
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
+function slug(name: string) {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "hearthcut";
+}

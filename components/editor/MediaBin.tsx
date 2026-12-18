@@ -1,0 +1,58 @@
+"use client";
+
+import { Film, Music, Trash2, Upload } from "lucide-react";
+import type { EditorController } from "./use-editor";
+
+export function MediaBin({ api }: { api: EditorController }) {
+  return (
+    <aside className="bin" aria-label="Media bin">
+      <header className="panel-title">
+        <span>MEDIA BIN</span>
+        <span className="count">{String(api.assets.length).padStart(2, "0")}</span>
+      </header>
+      <div className="bin-actions">
+        <button type="button" className="btn btn-cyan" onClick={() => api.fileRef.current?.click()} disabled={api.busy !== null}>
+          <Upload size={16} strokeWidth={1.75} />
+          INGEST
+        </button>
+        <button type="button" className="btn btn-ghost" data-testid="load-demo" onClick={() => void api.loadDemo()} disabled={api.busy !== null}>
+          {api.busy === "demo" ? "CUTTING" : "DEMO REEL"}
+        </button>
+      </div>
+      <input
+        ref={api.fileRef}
+        className="file-input"
+        type="file"
+        accept="video/mp4,video/webm,video/quicktime,.mov,audio/mpeg,audio/wav,audio/x-wav,.mp3,.wav"
+        multiple
+        onChange={(event) => {
+          const list = event.target.files;
+          if (list && list.length) void api.addFiles(list);
+          event.target.value = "";
+        }}
+      />
+      {api.assets.length === 0 ? (
+        <div className="bin-empty">
+          <p>NO REELS IN THE BIN</p>
+          <p>MP4, WebM, MOV, MP3, or WAV. The demo reel needs nothing from disk.</p>
+        </div>
+      ) : (
+        <ul className="bin-list">
+          {api.assets.map((asset) => (
+            <li key={asset.id} className={`bin-item kind-${asset.kind}`}>
+              {asset.kind === "video" ? <Film size={16} strokeWidth={1.75} /> : <Music size={16} strokeWidth={1.75} />}
+              <span>
+                <strong>{asset.name}</strong>
+                <em>{asset.kind === "video" ? "PICTURE" : "AUDIO"}</em>
+              </span>
+              <button type="button" className="icon-btn" aria-label={`Remove ${asset.name}`} onClick={() => api.removeAsset(asset.id)}>
+                <Trash2 size={15} strokeWidth={1.75} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="bin-note">Ingested files stay in this browser. The sandbox job uses the same cut list and, in live mode, generated stand-in media.</p>
+    </aside>
+  );
+}
