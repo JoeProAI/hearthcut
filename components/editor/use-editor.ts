@@ -47,7 +47,7 @@ const INITIAL_STAGES = STAGES.map((stage) => ({ id: stage.id, enabled: false }))
 
 export interface CreditView {
   credits: number;
-  freeStarterJobs: number;
+  starterCredits: number;
   entitlements: Entitlements;
   stripe: boolean;
   simulated?: boolean;
@@ -1121,7 +1121,10 @@ export function useEditor() {
   async function refreshCredits() {
     try {
       const response = await fetch("/api/credits");
-      if (!response.ok) return;
+      if (!response.ok) {
+        setCreditView(null);
+        return;
+      }
       setCreditView((await response.json()) as CreditView);
     } catch {
       setCreditView(null);

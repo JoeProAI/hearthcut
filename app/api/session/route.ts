@@ -1,7 +1,9 @@
+import { watermarkEnabled } from "@/lib/crew";
 import { auth, workspaceIdFrom } from "@/lib/workspace";
 import { cookies } from "next/headers";
 export async function GET(r: Request) {
   return Response.json({
+    watermark: watermarkEnabled(),
     progress:
       process.env.ENABLE_STUDIO_PROGRESS === "true" && auth()
         ? { url: process.env.SUPABASE_URL, anon: process.env.SUPABASE_ANON_KEY }

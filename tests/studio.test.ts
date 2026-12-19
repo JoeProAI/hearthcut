@@ -24,7 +24,7 @@ test("Invalid provider units cannot become a quote", () => {
 test("Shot pricing is isolated from whole reel pricing", () => {
   assert.equal(shotQuote("Retake", false).quote.credits, 2);
   assert.equal(shotQuote("Bridge", true).quote.credits, 3);
-  assert.equal(shotQuote("Extend", false).quote.freeEligible, false);
+  assert.equal(shotQuote("Extend", false).quote.freeEligible, true);
   assert.equal(shotQuote("SeedVR2", false).quote.credits, 4);
   assert.equal(shotQuote("RIFE", false).quote.credits, 1);
   assert.equal(shotQuote("RIFE", false).quote.freeEligible, true);
@@ -80,5 +80,53 @@ test("BYOK sends JSON to Meta, hashes the workspace and binds polling to the key
     assert.equal(called, 1);
   } finally {
     globalThis.fetch = real;
+  }
+});
+
+test("daily fuse defaults to 100 and fails closed for invalid settings", async () => {
+  const { dailyCap, ipKey } = await import("../lib/crew");
+  delete process.env.DAILY_FREE_CREDIT_CAP;
+  assert.equal(dailyCap(), 100);
+  process.env.DAILY_FREE_CREDIT_CAP = "invalid";
+  assert.equal(dailyCap(), 0);
+  process.env.VERCEL = "1";
+  const ip = (headers: Record<string, string>) => ipKey(new Request("https://studio.dollargif.com", { headers }));
+  assert.equal(ip({ "x-forwarded-for": "192.0.2.1" }), null);
+  assert.equal(ip({ "x-vercel-forwarded-for": "2001:db8::1" }), ip({ "x-vercel-forwarded-for": "2001:db8:0::1" }));
+  delete process.env.VERCEL;
+  delete process.env.DAILY_FREE_CREDIT_CAP;
+});
+test("simulated development viewer cannot claim free GPU time", async () => {
+  Object.assign(process.env, {
+    ENABLE_STUDIO_SHOTS: "true",
+    HEARTHCUT_GPU_IMAGE: "test",
+    DAYTONA_API_KEY: "test",
+    DAYTONA_WEIGHT_VOLUME_ID: "test",
+    DATABASE_URL: "postgres://localhost/unused",
+  });
+  try {
+    const res = await shot(
+      new Request("http://localhost/api/shot", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "Retake",
+          hd: false,
+          seconds: 5,
+          prompt: "City at dawn",
+          sources: [{ start: 0, end: 5 }],
+          expected: 0,
+        }),
+      }),
+    );
+    assert.equal(res.status, 401);
+  } finally {
+    for (const k of [
+      "ENABLE_STUDIO_SHOTS",
+      "HEARTHCUT_GPU_IMAGE",
+      "DAYTONA_API_KEY",
+      "DAYTONA_WEIGHT_VOLUME_ID",
+      "DATABASE_URL",
+    ])
+      delete process.env[k];
   }
 });

@@ -34,7 +34,8 @@ export function ShotPanel({ api }: { api: EditorController }) {
     [prompt, describe] = useState(""),
     [hd, quality] = useState(false),
     [seconds, length] = useState(5);
-  const [config, configure] = useState({ hosted: false, shots: false }),
+  const [paid, setPaid] = useState(false);
+  const [config, configure] = useState({ hosted: false, shots: false, watermark: null as boolean | null }),
     [hosted, pro] = useState(false),
     [key, enter] = useState(""),
     [refs, attach] = useState<Ref[]>([]),
@@ -81,6 +82,10 @@ export function ShotPanel({ api }: { api: EditorController }) {
     else if (action === "Bridge" && (!next || !api.assetFor(next.assetId)?.url))
       invalid = "Select a shot with another clip after it.";
     else if ((finish || action === "Retake") && duration > 5.001) invalid = "Split this beat to five seconds or less.";
+    else if (!api.creditView) invalid = "Sign in for 10 starter credits.";
+    else if (!paid && api.creditView.starterCredits < spec.quote.credits)
+      invalid = "Not enough starter credits. Choose paid credits or a smaller shot.";
+    else if (paid && api.creditView.credits < spec.quote.credits) invalid = "Not enough paid credits.";
     else if (!config.shots) invalid = "Spot launches await approval.";
   } catch (e) {
     invalid = (e as Error).message;
@@ -186,9 +191,20 @@ export function ShotPanel({ api }: { api: EditorController }) {
       void api.refreshCredits();
     }
   }
-  const free = spec.quote.freeEligible && (api.creditView?.freeStarterJobs ?? 3) > 0;
+  const free = !paid;
   return (
     <section className="shots">
+      <div className="launch-badge">
+        Free Launch Crew {config.watermark === false ? "(Early Access · No Watermark)" : "(Early Access)"}
+      </div>
+      <small>
+        Sign in for 10 starter credits.{" "}
+        {config.watermark === false
+          ? "Free exports are watermark free during early testing."
+          : config.watermark
+            ? "Free GPU shots carry the studio.dollargif.com mark."
+            : ""}
+      </small>
       <header className="panel-title">
         Shot room <span>{target ? "Beat " + String(index + 1).padStart(2, "0") : "New take"}</span>
       </header>
@@ -341,10 +357,27 @@ export function ShotPanel({ api }: { api: EditorController }) {
             </div>
           </>
         )}
+        {local && (
+          <label>
+            Use{" "}
+            <select
+              aria-label="Credit source"
+              value={paid ? "paid" : "crew"}
+              onChange={(e) => {
+                setPaid(e.target.value === "paid");
+                say("");
+              }}
+            >
+              <option value="crew">Launch Crew · {api.creditView?.starterCredits ?? "Sign in"}</option>
+              <option value="paid">Paid credits · {api.creditView?.credits ?? 0}</option>
+            </select>
+          </label>
+        )}
+        {!local && !hosted && <small>0 studio credits. Meta bills your key directly.</small>}
         <output>
           {local ? (
             <>
-              {free ? "Free Crew · marked" : spec.quote.credits + " cr"}
+              {spec.quote.credits} {free ? "starter" : "paid"} cr
               {spec.warm > 0 ? " · $" + spec.warm.toFixed(4) + " warm / 5s" : " · unbenchmarked"}
             </>
           ) : quote ? (

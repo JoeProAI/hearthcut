@@ -113,48 +113,40 @@ test("quotes the three credit bands and the free starter list", () => {
 
 test("free starter renders add the corner mark and paid renders do not", () => {
   const marked = buildPlan(manifest(["square-frame", "loudnorm-mix"]), 5, { watermark: true });
-  assert.match(marked.ffmpegScript, /HEARTHCUT/);
+  assert.match(marked.ffmpegScript, /studio\.dollargif\.com/);
   assert.match(marked.ffmpegScript, /x=w-text_w-28:y=22/);
   const clean = buildPlan(manifest(["square-frame", "loudnorm-mix"]), 5, { watermark: false });
-  assert.equal(clean.ffmpegScript.includes("text='HEARTHCUT'"), false);
+  assert.equal(clean.ffmpegScript.includes("text='studio.dollargif.com'"), false);
   const paid = buildPlan(manifest(["ltx-2.5"]), 5);
-  assert.equal(paid.ffmpegScript.includes("text='HEARTHCUT'"), false);
+  assert.equal(paid.ffmpegScript.includes("text='studio.dollargif.com'"), false);
 });
 
 test("blocks a live pass that the bay cannot afford", async () => {
   const quote = quoteJob({ stages: ["ltx-2.5"] });
-  const blocked = decideSettlement(quote, { credits: 11, freeStarterJobs: 3, entitlements: emptyEntitlements() });
+  const blocked = decideSettlement(quote, { credits: 11, starterCredits: 3, entitlements: emptyEntitlements() });
   assert.equal(blocked.ok, false);
   if (blocked.ok) return;
   assert.match(blocked.error, /credit pack/);
   const committed = await commitLiveJob("user:broke", quote, "job-broke");
   assert.equal(committed.ok, false);
   const account = await readAccount("user:broke");
-  assert.equal(account.freeStarterJobs, 3);
+  assert.equal(account.starterCredits, 10);
   assert.equal(account.credits, 0);
 });
 
-test("a free starter job is spent once and a paid balance covers the next one", async () => {
-  const quote = quoteJob({ stages: ["square-frame"] });
-  const first = await commitLiveJob("user:crew", quote, "job-free");
-  assert.equal(first.ok, true);
-  if (!first.ok) return;
-  assert.equal(first.mode, "free");
-  assert.equal(first.watermark, true);
-  assert.equal((await readAccount("user:crew")).freeStarterJobs, 2);
-  await grantPack("user:crew", "starter", "cs_seed_crew");
-  const second = await commitLiveJob("user:crew", quote, "job-a");
-  const third = await commitLiveJob("user:crew", quote, "job-b");
-  assert.equal(second.ok && second.mode, "free");
-  assert.equal(third.ok && third.mode, "free");
-  const paid = await commitLiveJob("user:crew", quote, "job-paid");
-  assert.equal(paid.ok, true);
-  if (!paid.ok) return;
-  assert.equal(paid.mode, "paid");
-  assert.equal(paid.watermark, false);
-  assert.equal(paid.credits, 2);
-  assert.equal((await readAccount("user:crew")).freeStarterJobs, 0);
-  assert.equal((await readAccount("user:crew")).credits, 48);
+test("one launch grant is separate from the paid wallet", async () => {
+  const user = "user:crew";
+  const accounts = await Promise.all([readAccount(user), readAccount(user)]);
+  for (const a of accounts) {
+    assert.equal(a.starterCredits, 10);
+    assert.equal(a.ledger.filter((e) => e.kind === "launch").length, 1);
+  }
+  await grantPack(user, "starter", "cs_seed_crew");
+  const spent = await commitLiveJob(user, quoteJob({ stages: ["square-frame"] }), "paid", 2);
+  assert.ok(spent.ok && !spent.watermark);
+  const after = await readAccount(user);
+  assert.equal(after.starterCredits, 10);
+  assert.equal(after.credits, 48);
 });
 
 test("checkout session grants are idempotent", async () => {
@@ -211,7 +203,13 @@ test("the stripe webhook verifies the signature and credits a paid session once"
 
     const unpaid = JSON.stringify({
       type: "checkout.session.completed",
-      data: { object: { id: "cs_unpaid", payment_status: "unpaid", metadata: { packId: "starter", workspaceId: "user:webhook" } } },
+      data: {
+        object: {
+          id: "cs_unpaid",
+          payment_status: "unpaid",
+          metadata: { packId: "starter", workspaceId: "user:webhook" },
+        },
+      },
     });
     const parsed = readCheckoutEvent(unpaid);
     assert.equal(parsed?.fulfill, false);

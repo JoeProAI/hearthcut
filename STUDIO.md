@@ -20,9 +20,21 @@ ffmpeg -i input.mov -vf "scale=1280:720:force_original_aspect_ratio=decrease,pad
 
 4. Build the worker from the worker directory using docker build --target studio. Set HEARTHCUT_GPU_IMAGE to the immutable image reference. Set DAYTONA_WEIGHT_VOLUME_ID to a prefilled volume. Accept the gated license first. Mount the five files from the handoff at /weights with the listed subdirectories. SeedVR2 needs /weights/seed/seedvr2_ema_3b_fp16.safetensors and /weights/seed/ema_vae_fp16.safetensors. Install the registry RIFE 4.26 checkpoint as /weights/rife426.safetensors. Review the bundled ComfyUI module license before distributing an image. The optional flash target needs a matching block_sparse_attn wheel in the build context and /weights/FlashVSR-v1.1. Validate Blackwell support before setting ENABLE_FLASHVSR.
 5. Allow long running requests with enough time for cleanup. ENABLE_STUDIO_PROGRESS enables optional Supabase Realtime broadcasts of stage names on random per request topics. They contain no job inputs or credentials. A single preemption retry reuses a completed model pass if both the cumulative estimate and time budget allow it. A disconnect or timeout after sandbox creation needs operator reconciliation. A failed launch before sandbox creation refunds automatically.
-6. Keep ENABLE_STUDIO_SHOTS false pending shot rate approval. Test the real image, volume mount, cleanup, S3 PUT and timing in a separately authorized spot run. Only then enable the selected shot endpoints. Pricing for a five second shot is 2 or 3 credits for LTX, 1 for RIFE and 4 for SeedVR2. FlashVSR retains 6 credits. Eligible starter passes carry the HEARTHCUT corner mark.
+6. Keep ENABLE_STUDIO_SHOTS false pending shot rate approval. Test the real image, volume mount, cleanup, S3 PUT and timing in a separately authorized spot run. Only then enable the selected shot endpoints. Pricing for a five second shot is 2 or 3 credits for LTX, 1 for RIFE and 4 for SeedVR2. FlashVSR retains 6 credits. Free GPU shots are clean by default. FREE_WATERMARK_ENABLED=true adds the studio.dollargif.com corner mark only to free GPU results.
 7. Keep ENABLE_STUDIO_CHECKOUT false until authorized. Use a dedicated Stripe endpoint and matching webhook secret. Confirm pack amounts and signed replay behavior in test mode first. No live products or prices need editing. Hosted Muse separately requires ENABLE_HOSTED_MUSE and META_API_KEY. Review the Batch pack margin before activation. Fractional billed seconds round up to whole credits. Reconcile ambiguous provider failures before retrying a paid request.
 
 ## Release checks
 
 Validate provider credentials and any application logs in an isolated staging environment. Test real output quality, media retention, interrupted uploads, OTP expiry, rate limits, WebSocket access, Stripe test fulfillment and worker teardown. No DNS change, Vercel project change, live billing or paid run is part of the branch.
+
+## Free Launch Crew
+
+Apply the complete idempotent ledger.sql migration before rollout. A verified account receives 10 starter credits once on first wallet access, including accounts from before the offer. The starter balance is separate from purchased credits. Five 720p shots cost 10. Two 720p shots, two RIFE passes and one SeedVR2 pass also cost 10. Browser editing and exports and both Muse BYOK modes never spend studio credits. Meta bills the key owner.
+
+The free GPU path requires a signed in person, PostgreSQL, and Vercel's platform supplied x-vercel-forwarded-for. Enable Vercel system environment variables. A missing address blocks the free path. Free claims allow five jobs per account and fifteen per hashed IP over ten rolling minutes. Refunded attempts count toward the rate limit. DAILY_FREE_CREDIT_CAP defaults to 100 across all accounts per UTC day. Zero pauses free claims. The cap meters starter credits, not dollars. A failed launch before sandbox creation returns the reservation. Paid credits require explicit selection and bypass free limits. Hosted Muse remains off.
+
+Run the concurrency test using an empty disposable local PostgreSQL database with CREW_TEST_URL set and the command below.
+
+```sh
+node --import tsx --test integration/crew.test.ts
+```

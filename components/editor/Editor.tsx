@@ -128,7 +128,7 @@ export function Editor() {
               onClick={() => api.setCreditsOpen(!api.creditsOpen)}
               data-testid="credits-pill"
             >
-              <span>CREW {api.creditView?.freeStarterJobs ?? 3}</span>
+              <span>CREW {api.creditView?.starterCredits ?? "·"}</span>
               <span>{api.creditView?.credits ?? 0} CR</span>
             </button>
             <span className="transport-code">{formatTimecode(api.time)}</span>

@@ -17,5 +17,10 @@ export function shotQuote(action: Shot, hd: boolean) {
     stages: [finish ? (action === "RIFE" ? "rife" : "upscale") : "ltx-2.5"],
     picks: { upscale: action === "FlashVSR" ? "flashvsr" : "seedvr2-3b" },
   });
-  return { quote: { ...quote, credits, label: action }, seconds, warm, finish };
+  return {
+    quote: { ...quote, freeEligible: true, note: "Launch Crew eligible", credits, label: action },
+    seconds,
+    warm,
+    finish,
+  };
 }

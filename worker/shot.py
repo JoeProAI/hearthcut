@@ -90,7 +90,7 @@ def main(job):
             finish(job)
         put(job["save"], "pass.mp4")
     progress(job, "Finishing pass")
-    filters = ["-vf", "drawtext=text=HEARTHCUT:x=w-tw-24:y=h-th-24:fontsize=26:fontcolor=white:box=1:boxcolor=black@0.65"] if job["mark"] else []
+    filters = ["-vf", "drawtext=text=studio.dollargif.com:x=w-tw-24:y=h-th-24:fontsize=26:fontcolor=white:box=1:boxcolor=black@0.65"] if job["mark"] else []
     ff("-i", "pass.mp4", "-t", job["seconds"], *filters, "-c:v", "libx264", "-crf", 15,
        "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", "result.mp4")
     progress(job, "Saving clip")

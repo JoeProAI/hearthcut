@@ -320,7 +320,7 @@ function formatMultiple(value: number | null): string {
 }
 
 function OwnerMath({ api }: { api: EditorController }) {
-  const freeNow = api.quote.freeEligible && (api.creditView?.freeStarterJobs ?? 0) > 0;
+  const freeNow = api.quote.freeEligible && (api.creditView?.starterCredits ?? 0) >= api.quote.credits;
   const revenue = freeNow ? 0 : creditPriceUsd(api.quote.credits);
   const lowReturn = cashMultiple(revenue, api.estimate.costUsd);
   const highReturn = cashMultiple(revenue, api.estimate.costUsdLow);

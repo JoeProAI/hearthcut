@@ -7,7 +7,7 @@ import type { EditorController } from "./use-editor";
 export function CreditsDrawer({ api }: { api: EditorController }) {
   if (!api.creditsOpen) return null;
   const view = api.creditView;
-  const freeLeft = view?.freeStarterJobs ?? 3;
+  const freeLeft = view?.starterCredits ?? 0;
   const credits = view?.credits ?? 0;
   const entitlements = view?.entitlements;
   const packs = view?.packs ?? [];
@@ -31,10 +31,15 @@ export function CreditsDrawer({ api }: { api: EditorController }) {
       </p>
       <div className="credits-compare">
         <div>
-          <strong>FREE CREW</strong>
-          <span>Timeline, 1:1 / 9:16 / 16:9 preview, 1080 WebM, and script export stay unlimited.</span>
+          <strong>FREE LAUNCH CREW</strong>
           <span>
-            {freeLeft} cloud starter jobs left. {credits} paid credits. Corner mark on those renders.
+            Browser editing, GIF and DollarGIF export, and Muse BYOK use zero studio credits. Meta bills your own key.
+          </span>
+          <span>
+            {view
+              ? freeLeft + " starter credits left. " + credits + " paid credits."
+              : "Sign in for 10 starter credits."}{" "}
+            The free offer covers five 720p shots, or two 720p shots, two smooths and one upscale.
           </span>
         </div>
         <div>

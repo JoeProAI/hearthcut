@@ -1614,3 +1614,10 @@ button:disabled {
     padding-inline: 15%;
   }
 }
+.launch-badge {
+  padding: 8px 10px;
+  color: var(--cyan);
+  background: #111633;
+  border-left: 3px solid var(--cyan);
+  font: 600 12px/1.45 var(--font-ui);
+}

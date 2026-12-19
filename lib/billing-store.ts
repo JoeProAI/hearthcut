@@ -1,9 +1,10 @@
+import { CrewLimit, reserveCrew } from "./crew";
 import postgres from "postgres";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
-  FREE_STARTER_JOBS,
+  STARTER_CREDITS,
   decideSettlement,
   entitlementsFromPacks,
   packById,
@@ -15,7 +16,8 @@ import {
 export interface LedgerEntry {
   id: string;
   at: string;
-  kind: "grant" | "spend" | "starter" | "refund";
+  watermark?: boolean;
+  kind: "launch" | "grant" | "spend" | "starter" | "refund";
   credits: number;
   packId?: PackId;
   sessionId?: string;
@@ -26,7 +28,7 @@ export interface LedgerEntry {
 interface WorkspaceAccount {
   workspaceId: string;
   credits: number;
-  freeStarterJobs: number;
+  starterCredits: number;
   purchasedPacks: PackId[];
   ledger: LedgerEntry[];
 }
@@ -40,7 +42,7 @@ interface BillingFile {
 export interface PublicAccount {
   workspaceId: string;
   credits: number;
-  freeStarterJobs: number;
+  starterCredits: number;
   entitlements: Entitlements;
   ledger: LedgerEntry[];
 }
@@ -87,12 +89,23 @@ function blank(workspaceId: string): WorkspaceAccount {
   return {
     workspaceId,
     credits: 0,
-    freeStarterJobs: FREE_STARTER_JOBS,
+    starterCredits: 0,
     purchasedPacks: [],
     ledger: [],
   };
 }
 
+function enroll(account: WorkspaceAccount) {
+  if (account.ledger.some((e) => e.kind === "launch")) return;
+  account.starterCredits = STARTER_CREDITS;
+  account.ledger.push({
+    id: randomBytes(8).toString("hex"),
+    at: new Date().toISOString(),
+    kind: "launch",
+    credits: STARTER_CREDITS,
+    note: "Free Launch Crew",
+  });
+}
 function accountOf(data: BillingFile, workspaceId: string): WorkspaceAccount {
   const existing = data.workspaces[workspaceId];
   if (existing) return existing;
@@ -105,29 +118,36 @@ export function toPublic(account: WorkspaceAccount): PublicAccount {
   return {
     workspaceId: account.workspaceId,
     credits: account.credits,
-    freeStarterJobs: account.freeStarterJobs,
+    starterCredits: account.starterCredits,
     entitlements: entitlementsFromPacks(account.purchasedPacks),
     ledger: account.ledger.slice(-24).reverse(),
   };
 }
 
 let db: ReturnType<typeof postgres> | undefined;
-async function transact<T>(workspace: string, fn: (data: BillingFile) => T, session?: string): Promise<T> {
+async function transact<T>(
+  workspace: string,
+  fn: (data: BillingFile) => T,
+  session?: string,
+  crewIp?: string,
+): Promise<T> {
   if (!process.env.DATABASE_URL) {
     if (process.env.NODE_ENV === "production") throw new Error("Postgres is required.");
     return withLock(() => {
       const data = readFile();
+      enroll(accountOf(data, workspace));
       const result = fn(data);
       writeFile(data);
       return result;
     });
   }
-  db ??= postgres(process.env.DATABASE_URL, { prepare: false, max: 4 });
+  db ??= postgres(process.env.DATABASE_URL, { prepare: false, max: 4, idle_timeout: 3 });
   return (await db.begin(async (sql) => {
     await sql`INSERT INTO studio_accounts VALUES (${workspace},${JSON.stringify(blank(workspace))}::text::jsonb) ON CONFLICT DO NOTHING`;
     const [row] = await sql`SELECT state FROM studio_accounts WHERE workspace=${workspace} FOR UPDATE`;
     const account: WorkspaceAccount = row.state;
     const before = account.ledger.length;
+    enroll(account);
     const data: BillingFile = { workspaces: { [workspace]: account }, sessions: {}, pending: {} };
     if (session) {
       const [prior] = await sql`SELECT workspace,id,entry FROM studio_entries WHERE session_id=${session}`;
@@ -138,6 +158,10 @@ async function transact<T>(workspace: string, fn: (data: BillingFile) => T, sess
     }
     const result = fn(data);
     for (const entry of account.ledger.slice(before)) {
+      if (entry.kind === "starter" && entry.jobId && crewIp)
+        await reserveCrew(sql, workspace, crewIp, entry.jobId, -entry.credits);
+      if (entry.kind === "refund" && entry.jobId)
+        await sql`UPDATE studio_free_claims SET refunded=true WHERE job=${entry.jobId} AND workspace=${workspace}`;
       await sql`INSERT INTO studio_entries(id,workspace,session_id,entry) VALUES(${entry.id},${workspace},${entry.sessionId ?? null},${JSON.stringify(entry)}::text::jsonb)`;
     }
     if (account.ledger.length !== before)
@@ -236,55 +260,75 @@ export function commitLiveJob(
   quote: JobQuote,
   jobId: string,
   expected?: number,
+  crewIp?: string,
 ): Promise<
   | { ok: true; mode: "free" | "paid"; credits: number; watermark: boolean; replay: boolean }
-  | { ok: false; error: string }
+  | { ok: false; error: string; limited?: boolean }
 > {
-  return transact(workspaceId, (data) => {
-    const account = accountOf(data, workspaceId);
-    const existing = account.ledger.find(
-      (entry) => entry.jobId === jobId && (entry.kind === "spend" || entry.kind === "starter"),
-    );
-    if (existing && !account.ledger.some((entry) => entry.jobId === jobId && entry.kind === "refund")) {
+  if (crewIp && !process.env.DATABASE_URL)
+    return Promise.resolve({ ok: false, error: "Free claims require Postgres." });
+  return transact(
+    workspaceId,
+    (data) => {
+      const account = accountOf(data, workspaceId);
+      const existing = account.ledger.find(
+        (entry) => entry.jobId === jobId && (entry.kind === "spend" || entry.kind === "starter"),
+      );
+      if (existing && !account.ledger.some((entry) => entry.jobId === jobId && entry.kind === "refund")) {
+        return {
+          ok: true as const,
+          mode: existing.kind === "starter" ? ("free" as const) : ("paid" as const),
+          credits: existing.kind === "starter" ? 0 : Math.abs(existing.credits),
+          watermark: existing.watermark ?? false,
+          replay: true,
+        };
+      }
+      const decision = decideSettlement(quote, {
+        credits: account.credits,
+        starterCredits: crewIp ? account.starterCredits : 0,
+        entitlements: entitlementsFromPacks(account.purchasedPacks),
+      });
+      if (!decision.ok) return decision;
+      if (crewIp && decision.mode !== "free")
+        return { ok: false as const, error: "Insufficient Launch Crew credits. Select paid credits to continue." };
+      if (expected !== undefined && decision.credits !== expected)
+        return { ok: false as const, error: "Balance changed. Review the updated quote." };
+      if (decision.mode === "free") {
+        account.starterCredits -= quote.credits;
+        account.ledger.push({
+          id: randomBytes(8).toString("hex"),
+          at: new Date().toISOString(),
+          kind: "starter",
+          watermark: decision.watermark,
+          credits: -quote.credits,
+          jobId,
+          note: `Launch Crew · ${quote.label}`,
+        });
+      } else {
+        account.credits -= decision.credits;
+        account.ledger.push({
+          id: randomBytes(8).toString("hex"),
+          at: new Date().toISOString(),
+          kind: "spend",
+          credits: -decision.credits,
+          jobId,
+          note: `${quote.label} · ${decision.credits} credits`,
+        });
+      }
+
       return {
         ok: true as const,
-        mode: existing.kind === "starter" ? ("free" as const) : ("paid" as const),
-        credits: existing.kind === "starter" ? 0 : Math.abs(existing.credits),
-        watermark: existing.kind === "starter",
-        replay: true,
+        mode: decision.mode,
+        credits: decision.credits,
+        watermark: decision.watermark,
+        replay: false,
       };
-    }
-    const decision = decideSettlement(quote, {
-      credits: account.credits,
-      freeStarterJobs: account.freeStarterJobs,
-      entitlements: entitlementsFromPacks(account.purchasedPacks),
-    });
-    if (!decision.ok) return decision;
-    if (expected !== undefined && decision.credits !== expected)
-      return { ok: false as const, error: "Balance changed. Review the updated quote." };
-    if (decision.mode === "free") {
-      account.freeStarterJobs -= 1;
-      account.ledger.push({
-        id: randomBytes(8).toString("hex"),
-        at: new Date().toISOString(),
-        kind: "starter",
-        credits: 0,
-        jobId,
-        note: "Free Crew starter job",
-      });
-    } else {
-      account.credits -= decision.credits;
-      account.ledger.push({
-        id: randomBytes(8).toString("hex"),
-        at: new Date().toISOString(),
-        kind: "spend",
-        credits: -decision.credits,
-        jobId,
-        note: `${quote.label} · ${decision.credits} credits`,
-      });
-    }
-
-    return { ok: true, mode: decision.mode, credits: decision.credits, watermark: decision.watermark, replay: false };
+    },
+    undefined,
+    crewIp,
+  ).catch((error) => {
+    if (error instanceof CrewLimit) return { ok: false as const, limited: true, error: error.message };
+    throw error;
   });
 }
 
@@ -297,7 +341,7 @@ export function refundLiveJob(workspaceId: string, jobId: string): Promise<void>
       (entry) => entry.jobId === jobId && (entry.kind === "spend" || entry.kind === "starter"),
     );
     if (!spent) return;
-    if (spent.kind === "starter") account.freeStarterJobs += 1;
+    if (spent.kind === "starter") account.starterCredits += Math.abs(spent.credits);
     else account.credits += Math.abs(spent.credits);
     account.ledger.push({
       id: randomBytes(8).toString("hex"),

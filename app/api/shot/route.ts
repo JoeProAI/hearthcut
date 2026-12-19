@@ -1,3 +1,4 @@
+import { ipKey } from "@/lib/crew";
 import { readFile } from "node:fs/promises";
 import { workspaceIdFrom } from "@/lib/workspace";
 import { storage } from "@/lib/media";
@@ -55,6 +56,9 @@ export async function POST(r: Request) {
     creditCapUsd = resolveCreditCap(cap);
   if (costUsd > creditCapUsd) return fail("Over the spot cap.", 422);
   if (!Number.isInteger(expected) || expected < 0) return fail("Review the quote.");
+  if (expected === 0 && !w.person) return fail("Sign in to use Launch Crew credits.", 401);
+  const crewIp = expected === 0 ? ipKey(r) : undefined;
+  if (crewIp === null) return fail("Free GPU claims require a verified network address.", 403);
   const store = storage(w.id);
   const inputs = await Promise.all(
     sources.map(async (s) => ({ start: s.start, end: s.end, url: await store.get(s.name) })),
@@ -64,8 +68,8 @@ export async function POST(r: Request) {
   const id = crypto.randomUUID(),
     output = id + ".mp4",
     checkpoint = crypto.randomUUID() + ".mp4";
-  const debit = await commitLiveJob(w.id, spec.quote, id, expected);
-  if (!debit.ok) return fail(debit.error, 402);
+  const debit = await commitLiveJob(w.id, spec.quote, id, expected, crewIp);
+  if (!debit.ok) return fail(debit.error, debit.limited ? 429 : 402);
   let created = false;
   try {
     const client = await createDaytonaRunnerClient();
