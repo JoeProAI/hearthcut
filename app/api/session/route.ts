@@ -1,20 +1,27 @@
+import { hostedReady } from "@/lib/studio-access";
 import { shotAvailability } from "@/lib/shot-config";
 import { watermarkEnabled } from "@/lib/crew";
 import { auth, workspaceIdFrom } from "@/lib/workspace";
 import { cookies } from "next/headers";
 export async function GET(r: Request) {
-  return Response.json({
-    refill: process.env.ENABLE_CREW_REFILL === "true",
-    watermark: watermarkEnabled(),
-    progress:
-      process.env.ENABLE_STUDIO_PROGRESS === "true" && auth()
-        ? { url: process.env.SUPABASE_URL, anon: process.env.SUPABASE_ANON_KEY }
-        : null,
-    enabled: !!auth(),
-    signedIn: "id" in (await workspaceIdFrom(r)),
-    hosted: process.env.ENABLE_HOSTED_MUSE === "true" && !!process.env.OPENROUTER_API_KEY && !!process.env.DATABASE_URL,
-    ...shotAvailability(),
-  });
+  const w = await workspaceIdFrom(r);
+  const owner = "id" in w && w.owner === true;
+  return Response.json(
+    {
+      owner,
+      refill: process.env.ENABLE_CREW_REFILL === "true",
+      watermark: watermarkEnabled(),
+      progress:
+        process.env.ENABLE_STUDIO_PROGRESS === "true" && auth()
+          ? { url: process.env.SUPABASE_URL, anon: process.env.SUPABASE_ANON_KEY }
+          : null,
+      enabled: !!auth(),
+      signedIn: "id" in w,
+      hosted: hostedReady(owner),
+      ...shotAvailability(),
+    },
+    { headers: { "Cache-Control": "private, no-store" } },
+  );
 }
 export async function POST(r: Request) {
   const service = auth();

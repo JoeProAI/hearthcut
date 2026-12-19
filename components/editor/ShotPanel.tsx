@@ -50,7 +50,7 @@ export function ShotPanel({
   api: EditorController;
   open: (panel: number) => void;
 }) {
-  const [meta, setMeta] = useState(false);
+  const [meta, setMeta] = useState(true);
   const [start, home] = useState(true),
     [hasKey, present] = useState(false);
   const secret = useRef<HTMLInputElement>(null),
@@ -66,14 +66,16 @@ export function ShotPanel({
     results.current = [];
   }
   useEffect(() => {
-    const reset = () => {
+    const reset = (event: Event) => {
       clear();
       release();
       show([]);
       say("");
-      pro(false);
-      attach([]);
-      describe("");
+      pro(true);
+      if (event.type === "pagehide" || (event as CustomEvent).detail?.logout) {
+        attach([]);
+        describe("");
+      }
     };
     window.addEventListener("studio-auth", reset);
     window.addEventListener("pagehide", reset);
@@ -93,7 +95,7 @@ export function ShotPanel({
     say("");
     show([]);
     release();
-    pro(false);
+    pro(true);
   }
   async function checkKey() {
     const controller = new AbortController();
@@ -103,7 +105,11 @@ export function ShotPanel({
       const key = secret.current?.value.trim() || "";
       const r = await (meta ? metaClient(key, controller.signal) : router(key, controller.signal)).check();
       if (!controller.signal.aborted)
-        say(r.ok ? provider + " accepted this key. No credits spent." : rejection(r.status).replace("OpenRouter", provider));
+        say(
+          r.ok
+            ? provider + " accepted this key. No credits spent."
+            : rejection(r.status).replace("OpenRouter", provider),
+        );
     } catch {
       say("Could not verify your key.");
     } finally {
@@ -120,11 +126,14 @@ export function ShotPanel({
   const [config, configure] = useState({
       refill: false,
       hosted: false,
+      enabled: false,
+      owner: false,
+      signedIn: false,
       shots: false,
       comfy: false,
       watermark: null as boolean | null,
     }),
-    [hosted, pro] = useState(false),
+    [hosted, pro] = useState(true),
     [refs, attach] = useState<Ref[]>([]),
     [count, quantity] = useState(1),
     [ratio, shape] = useState("16:9"),
@@ -136,10 +145,25 @@ export function ShotPanel({
     if (!active && !busy) clear();
   }, [active, busy]);
   useEffect(() => {
-    fetch("/api/session")
-      .then((r) => r.json())
-      .then(configure)
-      .catch(() => {});
+    let version = 0;
+    const refresh = () => {
+      const current = ++version;
+      setPaid(false);
+      setMeta(true);
+      configure((previous) => ({ ...previous, signedIn: false, owner: false, hosted: false }));
+      fetch("/api/session", { cache: "no-store" })
+        .then((r) => r.json())
+        .then((data) => {
+          if (current === version) configure(data);
+        })
+        .catch(() => {});
+    };
+    refresh();
+    window.addEventListener("studio-auth", refresh);
+    return () => {
+      version++;
+      window.removeEventListener("studio-auth", refresh);
+    };
   }, []);
   const index = api.videoClips.findIndex((c) => c.id === api.selectedId),
     target = api.videoClips[index],
@@ -149,6 +173,7 @@ export function ShotPanel({
     image = mode === "image",
     spec = shotQuote(action, hd),
     finish = local && spec.finish;
+  const owner = config.owner && config.signedIn;
   const provider = meta && !hosted ? "Meta" : "OpenRouter";
   const duration = target ? target.end - target.start : 0;
   const selected = refs.filter((r) => !image || r.kind === "images");
@@ -170,20 +195,24 @@ export function ShotPanel({
       )
         invalid = "Too many references.";
       if (previous && videos.length) invalid = "For an extension, remove other video references.";
-      else if (hosted && (!api.creditView || api.creditView.credits < quote.credits))
-        invalid = "Select a personal key or add paid credits.";
-      else if (!hosted && !hasKey) invalid = meta ? "Enter a Meta developer key for Muse." : "Use an OpenRouter key starting with sk-or-.";
+      else if (hosted && config.enabled && !config.signedIn) invalid = "Sign in to check your Studio access.";
+      else if (hosted && !config.hosted) invalid = "Studio generation unavailable.";
+      else if (hosted && !owner && (!api.creditView || api.creditView.credits < quote.credits))
+        invalid = "Muse uses paid credits. Your starter credits are for improving footage.";
+      else if (!hosted && !hasKey)
+        invalid = meta ? "Enter a Meta developer key for Muse." : "Use an OpenRouter key starting with sk-or-.";
       else if (!hosted && selected.some((r) => r.kind !== "images") && !api.creditView)
         invalid = "Sign in to upload audio or video references.";
     } else if (comfy && !config.comfy) invalid = "ComfyUI is in preview. GPU rendering is off.";
     else if (!target || !api.assetFor(target.assetId)?.url) invalid = "Select an imported shot.";
     else if (action === "Bridge" && (!next || !api.assetFor(next.assetId)?.url))
       invalid = "Select a shot with another clip after it.";
-    else if ((finish || action === "Retake") && duration > 5.001) invalid = "Split this beat to five seconds or less.";
-    else if (!api.creditView) invalid = "Sign in for 10 starter credits.";
-    else if (!paid && api.creditView.starterCredits < spec.quote.credits)
+    else if ((finish || action === "Retake") && duration > 5.001)
+      invalid = "Split this beat to five seconds or less.";
+    else if (!owner && !api.creditView) invalid = "Sign in for 10 starter credits.";
+    else if (!owner && !paid && api.creditView!.starterCredits < spec.quote.credits)
       invalid = "Not enough starter credits. Choose paid credits or a smaller shot.";
-    else if (paid && api.creditView.credits < spec.quote.credits) invalid = "Not enough paid credits.";
+    else if (!owner && paid && api.creditView!.credits < spec.quote.credits) invalid = "Not enough paid credits.";
     else if (!comfy && !config.shots) invalid = "Spot launches await approval.";
   } catch (e) {
     invalid = (e as Error).message;
@@ -201,7 +230,11 @@ export function ShotPanel({
             : file.type.startsWith("audio")
               ? "audios"
               : "images";
-        added.push({ file, kind, seconds: kind === "previous" || kind === "videos" ? await inspectVideo(file) : 0 });
+        added.push({
+          file,
+          kind,
+          seconds: kind === "previous" || kind === "videos" ? await inspectVideo(file) : 0,
+        });
       }
       attach((old) => [...old.filter((r) => !prior || r.kind !== "previous"), ...added]);
     } catch {
@@ -244,13 +277,18 @@ export function ShotPanel({
             sources,
             cap: api.activeCap,
             topic,
-            expected: free ? 0 : spec.quote.credits,
+            expected: owner || free ? 0 : spec.quote.credits,
+            ownerQuote: owner,
           });
         } finally {
           stop();
         }
       } else {
-        if (meta && !hosted && selected.filter(r => r.kind === "images").reduce((n, r) => n + r.file.size, 0) > 3000000)
+        if (
+          meta &&
+          !hosted &&
+          selected.filter((r) => r.kind === "images").reduce((n, r) => n + r.file.size, 0) > 3000000
+        )
           throw Error("Use up to 3 MB of reference images combined with a Meta key.");
         const inputs: { images: string[]; videos: string[]; audios: string[]; previous?: string } = {
           images: [],
@@ -259,7 +297,9 @@ export function ShotPanel({
         };
         for (const ref of selected) {
           const name =
-            !hosted && ref.kind === "images" ? await asData(ref.file) : await upload(ref.file, ref.file.name, !hosted);
+            !hosted && ref.kind === "images"
+              ? await asData(ref.file)
+              : await upload(ref.file, ref.file.name, !hosted);
           if (ref.kind === "previous") inputs.previous = name;
           else inputs[ref.kind].push(name);
         }
@@ -279,7 +319,12 @@ export function ShotPanel({
           results.current = blobs.map((blob) => URL.createObjectURL(blob));
           result = { urls: results.current };
         } else {
-          result = await post("muse", { ...request, hosted: true, units: quote?.units, credits: quote?.credits });
+          result = await post("muse", {
+            ...request,
+            hosted: true,
+            units: quote?.units,
+            credits: owner ? 0 : quote?.credits,
+          });
           if (!image) {
             const ticket = { id: result.id, signature: result.signature, job: result.job, hosted: true };
             for (let i = 0; i < 180 && !result.urls; i++) {
@@ -306,7 +351,11 @@ export function ShotPanel({
       }
       say(image ? "Keyframes ready. Save one or animate it." : "Added to your timeline.");
     } catch (e) {
-      say(controller.signal.aborted ? "Stopped waiting. Check your provider before resubmitting." : (e as Error).message);
+      say(
+        controller.signal.aborted
+          ? "Stopped waiting. Check your provider before resubmitting."
+          : (e as Error).message,
+      );
     } finally {
       wait(false);
       if (local || hosted) void api.refreshCredits();
@@ -314,7 +363,11 @@ export function ShotPanel({
   }
   const free = !paid;
   const starter = api.creditView?.starterCredits ?? 10;
-  const offer = (
+  const offer = owner ? (
+    <a className="guide-link" href="/docs/credits" target="_blank" rel="noreferrer">
+      Owner access · No Studio credits required
+    </a>
+  ) : (
     <button className="launch-badge" onClick={() => api.setCreditsOpen(true)}>
       <Ticket size={17} />
       <span>
@@ -336,50 +389,80 @@ export function ShotPanel({
       <section className="shots first">
         <header className="lab-title">
           <h2>Create</h2>
-          <span>Shot lab</span>
+          <a className="guide-link" href="/docs" target="_blank" rel="noreferrer">
+            How to use Studio ↗
+          </a>
         </header>
         <QuickTakes api={api} />
         <div className="paths">
+          <button onClick={() => api.setCreditsOpen(true)}>
+            <Ticket />
+            <span>
+              {owner ? "Owner access" : "What’s free?"}
+              <small>
+                {owner ? "Studio covers your renders" : "Free editing · 10 starter credits at sign in"}
+              </small>
+            </span>
+            <ChevronRight />
+          </button>
           <button onClick={() => select("video")}>
             <Film />
             <span>
-              Generate a video<small>Muse Video 2 · Meta or OpenRouter</small>
+              Generate a video
+              <small>
+                {owner ? "Muse Video 2 · Owner access" : "Muse Video 2 · 1 paid credit per billed second"}
+              </small>
             </span>
             <ChevronRight />
           </button>
           <button onClick={() => select("image")}>
             <ImagePlus />
             <span>
-              Create a keyframe<small>Muse Image 2 · Meta or OpenRouter</small>
+              Create a keyframe
+              <small>{owner ? "Muse Image 2 · Owner access" : "Muse Image 2 · 1 paid credit per 5 images"}</small>
             </span>
             <ChevronRight />
           </button>
-          <button disabled={!api.videoClips.length || !!api.busy} onClick={async () => {
-            say("");
-            const done = await api.exportGif({ seconds: 3, top: "", bottom: "" });
-            say(done ? "GIF saved." : "Could not save the loop. Check your clip.");
-          }}>
+          <button
+            disabled={!api.videoClips.length || !!api.busy}
+            onClick={async () => {
+              say("");
+              const done = await api.exportGif({ seconds: 3, top: "", bottom: "" });
+              say(done ? "GIF saved." : "Could not save the loop. Check your clip.");
+            }}
+          >
             <Download />
-            <span>{api.busy === "export" ? Math.round(api.exportProgress * 100) + "%" : "Save a reaction GIF"}
-              <small>3 second loop · Free</small></span><ChevronRight />
+            <span>
+              {api.busy === "export" ? Math.round(api.exportProgress * 100) + "%" : "Save a reaction GIF"}
+              <small>3 second loop · Free</small>
+            </span>
+            <ChevronRight />
           </button>
           {message && <small role="status">{message}</small>}
           <button onClick={() => select("ltx")}>
             <Clapperboard />
             <span>
-              Improve a shot<small>Smooth or extend · From 1 credit</small>
+              Improve a shot
+              <small>
+                {owner ? "Smooth or extend · Owner access" : "Use your 10 starter credits · From 1 credit"}
+              </small>
             </span>
             <ChevronRight />
           </button>
           <button onClick={() => open(4)}>
             <Scissors />
-            <span>Edit a loop<small>Captions, timing and export · Free</small></span>
+            <span>
+              Edit a loop<small>Captions, timing and export · Free</small>
+            </span>
             <ChevronRight />
           </button>
           <button onClick={() => select("comfy")}>
             <Waves />
             <span>
-              ComfyUI workflows<small>{config.comfy ? "Smooth or upscale · From 1 credit" : "Explore Smooth and Upscale · Preview"}</small>
+              ComfyUI workflows
+              <small>
+                {config.comfy ? "Smooth or upscale · From 1 credit" : "Explore Smooth and Upscale · Preview"}
+              </small>
             </span>
             <ChevronRight />
           </button>
@@ -406,6 +489,9 @@ export function ShotPanel({
         <span>{target ? "Shot " + String(index + 1).padStart(2, "0") : "New take"}</span>
       </header>{" "}
       <fieldset disabled={busy}>
+        <a className="guide-link" href={local ? "/docs/shots" : "/docs/muse"} target="_blank" rel="noreferrer">
+          {local ? "How to improve a shot" : "How to generate with Muse"} ↗
+        </a>
         <div className="engine-row">
           <span>Model</span>
           <select
@@ -417,8 +503,8 @@ export function ShotPanel({
           >
             <option value="ltx">Edit shot · LTX 2.5</option>
             <option value="comfy">ComfyUI workflows</option>
-            <option value="video">Muse Video 2{config.hosted ? " / Pro" : ""}</option>
-            <option value="image">Muse Image 2{config.hosted ? " / Pro" : ""}</option>
+            <option value="video">Muse Video 2</option>
+            <option value="image">Muse Image 2</option>
           </select>
         </div>
         {local ? (
@@ -448,18 +534,20 @@ export function ShotPanel({
                   ? "Smooth motion · RIFE creates intermediate frames for 60 fps. Original audio stays in sync."
                   : "Restore detail · SeedVR2 targets 1440p. Compare the result at 3× before keeping it."
                 : finish
-                ? (action === "RIFE" ? "RIFE 60 fps" : action === "SeedVR2" ? "SeedVR2 2×" : "FlashVSR") +
-                  " · Compare details at 3×."
-                : action === "Retake"
-                  ? "Replace this beat from its opening frame."
-                  : action === "Extend"
-                    ? "Continue from the final frame."
-                    : "Join this shot to the next with a new beat."}
+                  ? (action === "RIFE" ? "RIFE 60 fps" : action === "SeedVR2" ? "SeedVR2 2×" : "FlashVSR") +
+                    " · Compare details at 3×."
+                  : action === "Retake"
+                    ? "Replace this beat from its opening frame."
+                    : action === "Extend"
+                      ? "Continue from the final frame."
+                      : "Join this shot to the next with a new beat."}
             </small>
             {comfy && (
               <details open>
                 <summary>Workflow · Up to 5 seconds</summary>
-                <small>Trim → {action === "RIFE" ? "RIFE 60 fps" : "SeedVR2 1440p"} → Check frames → Restore audio → MP4</small>
+                <small>
+                  Trim → {action === "RIFE" ? "RIFE 60 fps" : "SeedVR2 1440p"} → Check frames → Restore audio → MP4
+                </small>
                 <a href="/benchmarks/originals/hearthcut_bench_60fps.mp4" target="_blank" rel="noreferrer">
                   Watch combined upscale and smooth benchmark ↗
                 </a>
@@ -468,32 +556,61 @@ export function ShotPanel({
           </>
         ) : (
           <>
-            {config.hosted && (
-              <label>
-                <input
-                  type="checkbox"
-                  checked={hosted}
-                  onChange={(e) => {
-                    clear();
-                    pro(e.target.checked);
-                    say("");
-                  }}
-                />{" "}
-                Use Pro credits
-              </label>
-            )}
-            {!hosted && (
+            <label className="studio-source">
+              Generation account
+              <select
+                aria-label="Generation account"
+                value={hosted ? "studio" : meta ? "meta" : "router"}
+                onChange={(e) => {
+                  clear();
+                  say("");
+                  pro(e.target.value === "studio");
+                  setMeta(e.target.value === "meta");
+                }}
+              >
+                <option value="studio">{owner ? "Studio · Owner access" : "Studio · Paid credits"}</option>
+                <option value="meta">My Meta developer key</option>
+                <option value="router">My OpenRouter key</option>
+              </select>
+            </label>
+            {hosted ? (
+              <div className="funding">
+                {!config.hosted && (
+                  <small role="status">
+                    Studio generation is unavailable in this session. Choose a personal key above or try Six Takes
+                    free.
+                  </small>
+                )}
+                <strong>
+                  {owner
+                    ? "Owner access · 0 credits"
+                    : image
+                      ? "1 paid credit per 5 images"
+                      : "1 paid credit per billed second"}
+                </strong>
+                <small>
+                  {owner
+                    ? "Studio covers this request through OpenRouter."
+                    : "Studio uses OpenRouter. No key needed. Starter credits stay available for shot edits."}
+                </small>
+                {config.enabled && !config.signedIn ? (
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => window.dispatchEvent(new Event("studio-sign-in"))}
+                  >
+                    Sign in to Studio
+                  </button>
+                ) : (
+                  !owner && (
+                    <button type="button" className="btn btn-ghost" onClick={() => api.setCreditsOpen(true)}>
+                      Compare free and paid options
+                    </button>
+                  )
+                )}
+              </div>
+            ) : (
               <>
-                <label>Use your own key
-                  <select aria-label="Muse provider" value={meta ? "meta" : "router"} onChange={e => {
-                    clear();
-                    say("");
-                    setMeta(e.target.value === "meta");
-                  }}>
-                    <option value="router">OpenRouter</option>
-                    <option value="meta">Meta developer · Muse</option>
-                  </select>
-                </label>
                 <input
                   key={provider}
                   type="password"
@@ -504,12 +621,20 @@ export function ShotPanel({
                   placeholder={meta ? "Meta developer key" : "OpenRouter key · sk-or-…"}
                   onChange={(e) => {
                     const value = e.target.value.trim();
-                    present(meta ? /^[!-~]{12,512}$/.test(value) && !value.startsWith("sk-or-") : /^sk-or-\S+$/.test(value));
+                    present(
+                      meta
+                        ? /^[!-~]{12,512}$/.test(value) && !value.startsWith("sk-or-")
+                        : /^sk-or-\S+$/.test(value),
+                    );
                     say("");
                   }}
                 />
                 <div className="keys">
-                  <a href={meta ? "https://dev.meta.ai/" : "https://openrouter.ai/settings/keys"} target="_blank" rel="noreferrer">
+                  <a
+                    href={meta ? "https://dev.meta.ai/" : "https://openrouter.ai/settings/keys"}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
                     Get a {provider} key ↗
                   </a>
                   <button disabled={!hasKey} onClick={() => void checkKey()}>
@@ -525,8 +650,10 @@ export function ShotPanel({
                   </button>
                 </div>
                 <small>
-                  {meta ? "Studio relays this key to Meta for each request." : "Your browser sends this key directly to OpenRouter."}
-                  {" "}Key stays in memory until cleared or reloaded. {provider} bills you. Studio charges 0 credits.
+                  {meta
+                    ? "Studio relays this key to Meta for each request."
+                    : "Your browser sends this key directly to OpenRouter."}{" "}
+                  Key stays in memory until cleared or reloaded. {provider} bills you. Studio charges 0 credits.
                 </small>
               </>
             )}
@@ -661,7 +788,7 @@ export function ShotPanel({
             </div>
           </>
         )}
-        {local && api.creditView && (
+        {local && !owner && api.creditView && (
           <label>
             Use{" "}
             <select
@@ -679,19 +806,35 @@ export function ShotPanel({
         )}
 
         <output>
-          {local ? (
+          {local && owner ? (
+            "Owner access · 0 credits"
+          ) : local ? (
             <>
               {spec.quote.credits} {free ? "starter" : "paid"} cr
               {api.creditView
-                ? " · " + Math.max(0, (free ? starter : api.creditView.credits) - spec.quote.credits) + " left after"
+                ? " · " +
+                  Math.max(0, (free ? starter : api.creditView.credits) - spec.quote.credits) +
+                  " left after"
                 : " · 10 free at sign in"}
             </>
           ) : quote ? (
             <>
               {image
                 ? count + (count === 1 ? " image" : " images")
-                : seconds + "s out + " + quote.input.toFixed(2) + "s in = " + quote.units.toFixed(2) + "s billed"}{" "}
-              · {hosted ? quote.credits + " cr" : "≈ $" + quote.usd.toFixed(2) + " " + provider}
+                : seconds +
+                  "s out + " +
+                  quote.input.toFixed(2) +
+                  "s in = " +
+                  quote.units.toFixed(2) +
+                  "s billed"}{" "}
+              ·{" "}
+              {hosted
+                ? owner
+                  ? "0 credits"
+                  : quote.credits +
+                    " paid credits" +
+                    (api.creditView ? " · Balance " + api.creditView.credits : "")
+                : "≈ $" + quote.usd.toFixed(2) + " " + provider}
             </>
           ) : null}
         </output>
@@ -701,10 +844,23 @@ export function ShotPanel({
           onClick={() => void run()}
         >
           <Clapperboard size={17} />
-          {comfy && !config.comfy ? "GPU rendering off" : local ? (finish ? "Run " + action : action + " shot") : image ? "Create keyframes" : "Generate video"}
+          {!local && hosted && !config.hosted
+            ? "Studio generation offline"
+            : comfy && !config.comfy
+              ? "GPU rendering off"
+              : local
+                ? finish
+                  ? "Run " + action
+                  : action + " shot"
+                : image
+                  ? "Create keyframes"
+                  : "Generate video"}
         </button>
       </fieldset>
-      {(message || (invalid && (api.creditView || !local || comfy))) && <small role="status">{message || invalid}</small>}
+      {(message ||
+        (invalid && invalid !== "Studio generation unavailable." && (api.creditView || !local || comfy))) && (
+        <small role="status">{message || invalid}</small>
+      )}
       {urls.map((url, i) => (
         <div className="result" key={url}>
           {image && <Image unoptimized width={480} height={270} src={url} alt={"Keyframe " + (i + 1)} />}
@@ -727,7 +883,7 @@ export function ShotPanel({
           )}
         </div>
       ))}
-      {local && api.creditView && starter < spec.quote.credits && (
+      {local && !owner && api.creditView && starter < spec.quote.credits && (
         <button className="backlab" onClick={() => api.setCreditsOpen(true)}>
           See packs · $9 buys 25 standard 720p shots
         </button>

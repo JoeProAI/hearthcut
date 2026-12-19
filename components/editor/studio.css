@@ -1213,3 +1213,14 @@ body:has(.takes-room[open]) { overflow: hidden; }
   .studio .first .paths { order: 3; margin: 10px; }
   .studio .first .launch-badge { order: 4; margin: 4px 10px; }
 }
+.studio .docs-entry { display:inline-flex; gap:6px; align-items:center; color:#10205a; text-decoration:none; font:650 14px var(--font-ui); padding:6px; }
+.studio .docs-entry:hover { color:#102aff; }
+.studio .guide-link,.studio .funding a { color:var(--cyan); font:600 13px var(--font-ui); text-decoration: none; }
+.studio .guide-link:hover,.studio .funding a:hover { text-decoration:underline; }
+.studio .studio-source, .studio .funding, .studio .price-guide, .studio .price-guide div { display:grid; gap:7px; }
+.studio .funding,.studio .price-guide div { padding:13px; background:#111a32; border:1px solid #2a395c; border-radius:9px; font:600 15px/1.35 var(--font-ui); }
+.studio .price-guide div span,.studio .funding small { font:450 14px/1.42 var(--font-ui); color:#ced7ed; }
+.studio .price-guide div:first-child strong { color:var(--cyan); }
+.studio .credits-drawer { width:min(420px, calc(100vw - 24px)); }
+@media(max-width:1024px){ .studio .docs-entry span {display:none;} }
+@media(max-width:480px){ .studio .docs-entry {padding:4px;} .studio .sign-actions {gap:4px;} .studio .sign:has(.account) .flaps {display:none;} .studio .sign:has(.account){grid-template-columns:auto 1fr;} }

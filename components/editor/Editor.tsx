@@ -5,6 +5,7 @@ import { formatTimecode } from "@/lib/format";
 import type { AspectId } from "@/lib/types";
 import {
   ArrowUpRight,
+  BookOpen,
   Clapperboard,
   FolderOpen,
   SlidersHorizontal,
@@ -61,7 +62,10 @@ export function Editor() {
     requestAnimationFrame(() => {
       if (side.current) side.current.scrollTop = 0;
       if (matchMedia("(max-width: 900px)").matches)
-        (side.current?.querySelector(".pane:not([hidden]) .debut") ?? side.current)?.scrollIntoView({ behavior: "smooth", block: "start" });
+        (side.current?.querySelector(".pane:not([hidden]) .debut") ?? side.current)?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
     });
   }
   const clips = api.videoClips;
@@ -102,6 +106,10 @@ export function Editor() {
           </div>
         </div>
         <div className="sign-actions">
+          <a className="docs-entry" href="/docs" target="_blank" rel="noreferrer" aria-label="Studio docs">
+            <BookOpen size={18} />
+            <span>Docs</span>
+          </a>
           <Session />
           <button onClick={() => api.fileRef.current?.click()} disabled={!!api.busy} aria-label="Import media">
             <Upload />
@@ -154,7 +162,11 @@ export function Editor() {
                 <option key={a}>{a}</option>
               ))}
             </select>
-            <select aria-label="Frame rate" value={api.fps} onChange={(e) => api.setFps(+e.target.value as 30 | 60)}>
+            <select
+              aria-label="Frame rate"
+              value={api.fps}
+              onChange={(e) => api.setFps(+e.target.value as 30 | 60)}
+            >
               <option value={30}>30 fps</option>
               <option value={60}>60 fps</option>
             </select>
@@ -237,7 +249,11 @@ export function Editor() {
         <div className="stripbar">
           <h2>Timeline</h2>
           <span className="num">{clips.length} shots</span>
-          <button onClick={api.splitAtPlayhead} disabled={api.selection?.track !== "video"} aria-label="Split clip">
+          <button
+            onClick={api.splitAtPlayhead}
+            disabled={api.selection?.track !== "video"}
+            aria-label="Split clip"
+          >
             <Scissors />
             <span>Split</span>
           </button>
@@ -246,9 +262,11 @@ export function Editor() {
           </button>
           <button className="quota" data-testid="credits-pill" onClick={() => api.setCreditsOpen(true)}>
             <Ticket />
-            {api.creditView
-              ? api.creditView.starterCredits + " crew · " + api.creditView.credits + " paid"
-              : "Free Launch Crew"}
+            {api.creditView?.owner
+              ? "Owner access"
+              : api.creditView
+                ? api.creditView.starterCredits + " crew · " + api.creditView.credits + " paid"
+                : "Free Launch Crew"}
           </button>
           <div className="zoom">
             <button aria-label="Zoom out" disabled={zoom <= 1} onClick={() => scale(zoom - 0.5)}>

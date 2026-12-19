@@ -1,7 +1,7 @@
 "use client";
 
-import { creditPriceUsd } from "@/lib/billing";
-import { formatUsd } from "@/lib/format";
+import { CREDIT_PACKS } from "@/lib/billing";
+
 import type { EditorController } from "./use-editor";
 
 export function CreditsDrawer({ api }: { api: EditorController }) {
@@ -10,8 +10,8 @@ export function CreditsDrawer({ api }: { api: EditorController }) {
   const freeLeft = view?.starterCredits ?? 0;
   const credits = view?.credits ?? 0;
   const entitlements = view?.entitlements;
-  const packs = view?.packs ?? [];
-  const price = creditPriceUsd(api.quote.credits);
+  const packs = view?.packs ?? CREDIT_PACKS;
+
   return (
     <aside className="credits-drawer" role="dialog" aria-label="Credits and packs">
       <header className="panel-title">
@@ -21,54 +21,65 @@ export function CreditsDrawer({ api }: { api: EditorController }) {
         </button>
       </header>
       <p className="credits-kicker">
-        {view?.stripe
-          ? "STRIPE CHECKOUT"
-          : view?.simulated
-            ? "TEST BAY · NO CHARGE"
-            : view
-              ? "CHECKOUT DISABLED"
-              : "SIGN IN TO SEE YOUR BALANCE"}
+        {view?.owner
+          ? "OWNER ACCESS · 0 CREDITS"
+          : view
+            ? freeLeft + " STARTER · " + credits + " PAID"
+            : "START FREE · NO KEY REQUIRED"}
       </p>
-      <div className="credits-compare">
+      <div className="price-guide">
         <div>
-          <strong>FREE LAUNCH CREW</strong>
+          <strong>Free on this device</strong>
+          <span>Six Takes, timeline editing, GIF, MP4 and WebM exports. No sign in.</span>
+        </div>
+        <div>
+          <strong>10 starter credits at sign in</strong>
           <span>
-            Browser editing, GIF and DollarGIF export, and Muse BYOK use zero studio credits. Your selected provider bills your own key.
-          </span>
-          <span>
-            {view
-              ? freeLeft + " starter credits left. " + credits + " paid credits."
-              : "Sign in for 10 starter credits."}{" "}
-            The free offer covers five 720p shots, or two 720p shots, two smooths and one upscale.
+            Smooth for 1, edit a 720p shot for 2 or upscale for 4. Try two edits, two smooths and one upscale.
           </span>
         </div>
         <div>
-          <strong>PAID CREDITS</strong>
-          <span>One-time packs. No subscription.</span>
-          <span>Keep working when free capacity runs out. Choose paid credits per shot.</span>
+          <strong>{view?.owner ? "Covered by Studio" : "Paid Studio credits"}</strong>
+          <span>
+            {view?.owner
+              ? "Your verified account can use Studio generation and GPU shots without spending your balance."
+              : "Muse video costs 1 per output or input second. Images cost 1 per group of up to 5. Paid credits also cover extra shot edits."}
+          </span>
         </div>
+        <div>
+          <strong>Optional personal key</strong>
+          <span>
+            Choose Meta or OpenRouter instead. Your provider bills you directly. Studio charges 0 credits.
+          </span>
+        </div>
+        <a className="guide-link" href="/docs/credits" target="_blank" rel="noreferrer">
+          See examples and limits ↗
+        </a>
       </div>
-      <p className="bin-note">
-        Whole reel estimate · {api.quote.credits} CR · {api.quote.label} · {formatUsd(price)} at the starter rate.{" "}
-        {api.quote.note}
-      </p>
+      {!view?.owner && (
+        <p className="bin-note">
+          One time packs · No subscription.{" "}
+          {!view?.stripe && !view?.simulated ? "Purchases unavailable in this session." : ""}
+        </p>
+      )}
       <div className="pack-list">
-        {packs.map((pack) => (
-          <button
-            key={pack.id}
-            type="button"
-            className="pack-card"
-            onClick={() => void api.buyPack(pack.id)}
-            disabled={api.busy !== null || (!view?.stripe && !view?.simulated)}
-          >
-            <strong>{pack.name}</strong>
-            <em>${pack.priceUsd}</em>
-            <span>
-              {pack.credits} CR · {Math.floor(pack.credits / 2)} standard 720p shots
-            </span>
-            <small>{pack.detail}</small>
-          </button>
-        ))}
+        {!view?.owner &&
+          packs.map((pack) => (
+            <button
+              key={pack.id}
+              type="button"
+              className="pack-card"
+              onClick={() => void api.buyPack(pack.id)}
+              disabled={api.busy !== null || (!view?.stripe && !view?.simulated)}
+            >
+              <strong>{pack.name}</strong>
+              <em>${pack.priceUsd}</em>
+              <span>
+                {pack.credits} CR · {Math.floor(pack.credits / 2)} standard 720p shots
+              </span>
+              <small>{Math.floor(pack.credits / 5)} five second Muse videos without video references</small>
+            </button>
+          ))}
       </div>
       {api.testCheckout ? (
         <div className="test-checkout">

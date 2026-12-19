@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { workspaceIdFrom } from "@/lib/workspace";
 import { storage } from "@/lib/media";
 import { shots, shotQuote } from "@/lib/shots";
-import { commitLiveJob, refundLiveJob } from "@/lib/billing-store";
+import { commitLiveJob, refundLiveJob, reserveOwnerRun } from "@/lib/billing-store";
 import { createDaytonaRunnerClient, runSpotJob } from "@/lib/daytona-runner";
 import { resolveCreditCap } from "@/lib/cap";
 import { GPU_CLASSES } from "@/lib/models";
@@ -42,7 +42,12 @@ export async function POST(r: Request) {
   if (
     sources.some(
       (s) =>
-        !s || !Number.isFinite(s.start) || !Number.isFinite(s.end) || s.start < 0 || s.end <= s.start || s.end > 86400,
+        !s ||
+        !Number.isFinite(s.start) ||
+        !Number.isFinite(s.end) ||
+        s.start < 0 ||
+        s.end <= s.start ||
+        s.end > 86400,
     )
   )
     return fail("Invalid trim.");
@@ -57,18 +62,23 @@ export async function POST(r: Request) {
   if (costUsd > creditCapUsd) return fail("Over the spot cap.", 422);
   if (!Number.isInteger(expected) || expected < 0) return fail("Review the quote.");
   if (expected === 0 && !w.person) return fail("Sign in to use Launch Crew credits.", 401);
-  const crewIp = expected === 0 ? ipKey(r) : undefined;
+  if (w.owner && expected !== 0) return fail("Review your owner quote.", 409);
+  if (!w.owner && body.ownerQuote === true) return fail("Owner access changed. Review your quote.", 409);
+  const crewIp = !w.owner && expected === 0 ? ipKey(r) : undefined;
   if (crewIp === null) return fail("Free GPU claims require a verified network address.", 403);
   const store = storage(w.id);
   const inputs = await Promise.all(
     sources.map(async (s) => ({ start: s.start, end: s.end, url: await store.get(s.name) })),
   );
-  if (!(await Promise.all(sources.map((s) => store.exists(s.name)))).every(Boolean)) return fail("Upload incomplete.");
+  if (!(await Promise.all(sources.map((s) => store.exists(s.name)))).every(Boolean))
+    return fail("Upload incomplete.");
   const workerSource = await readFile(process.cwd() + "/worker/shot.py", "utf8");
   const id = crypto.randomUUID(),
     output = id + ".mp4",
     checkpoint = crypto.randomUUID() + ".mp4";
-  const debit = await commitLiveJob(w.id, spec.quote, id, expected, crewIp);
+  const debit = w.owner
+    ? await reserveOwnerRun(w, id, action, spec.quote.credits, expected)
+    : await commitLiveJob(w.id, spec.quote, id, expected, crewIp);
   if (!debit.ok) return fail(debit.error, debit.limited ? 429 : 402);
   let created = false;
   try {
@@ -126,7 +136,8 @@ export async function POST(r: Request) {
           });
           break;
         } catch (e) {
-          if (!/preempt/i.test(String(e)) || attempt || costUsd * 2 > creditCapUsd || runtimeSec * 2 > 750) throw e;
+          if (!/preempt/i.test(String(e)) || attempt || costUsd * 2 > creditCapUsd || runtimeSec * 2 > 750)
+            throw e;
           if (await store.exists(output)) break;
         }
       }
@@ -136,10 +147,13 @@ export async function POST(r: Request) {
       await client.close();
     }
   } catch {
-    if (comfy && created && (await store.exists(output))) return Response.json({ urls: [await store.get(output)] });
+    if (comfy && created && (await store.exists(output)))
+      return Response.json({ urls: [await store.get(output)] });
     if (!created || comfy) await refundLiveJob(w.id, id, created);
     return fail(
-      created && !comfy ? "Shot interrupted. Check the spot run before retrying." : "No completed shot. Credits returned.",
+      created && !comfy
+        ? "Shot interrupted. Check the spot run before retrying."
+        : "No completed shot. Credits returned.",
       502,
     );
   }

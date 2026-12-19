@@ -14,6 +14,13 @@ export function Session() {
       .then(set)
       .catch(() => {});
   }, []);
+  useEffect(() => {
+    const open = () => {
+      if (!state.signedIn) dialog.current?.showModal();
+    };
+    window.addEventListener("studio-sign-in", open);
+    return () => window.removeEventListener("studio-sign-in", open);
+  }, [state.signedIn]);
   if (!state.enabled) return null;
   async function submit() {
     wait(true);
@@ -33,7 +40,7 @@ export function Session() {
       step(false);
       address("");
       token("");
-      window.dispatchEvent(new Event("studio-auth"));
+      window.dispatchEvent(new CustomEvent("studio-auth", { detail: { logout: state.signedIn } }));
       dialog.current?.close();
     } catch {
       say(sent ? "Check the code or request another." : "Could not reach your account. Please try again.");

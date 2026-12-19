@@ -18,7 +18,8 @@ export interface LedgerEntry {
   at: string;
   watermark?: boolean;
   computeStarted?: boolean;
-  kind: "launch" | "refill" | "grant" | "spend" | "starter" | "refund";
+  ownerUnits?: number;
+  kind: "launch" | "refill" | "grant" | "spend" | "starter" | "refund" | "owner";
   credits: number;
   packId?: PackId;
   sessionId?: string;
@@ -229,7 +230,10 @@ export function grantPack(
   );
 }
 
-export function openTestCheckout(workspaceId: string, packId: PackId): Promise<{ sessionId: string; packId: PackId }> {
+export function openTestCheckout(
+  workspaceId: string,
+  packId: PackId,
+): Promise<{ sessionId: string; packId: PackId }> {
   return withLock(() => {
     const pack = packById(packId);
     if (!pack) throw new Error("Unknown credit pack.");
@@ -274,6 +278,51 @@ export function confirmTestCheckout(
     delete data.pending[sessionId];
     writeFile(data);
     return { account: toPublic(account), replay: false };
+  });
+}
+
+// The same locked wallet transaction serializes internal runs. Never mutate either customer balance.
+export function reserveOwnerRun(
+  workspace: { id: string; owner?: boolean; person: boolean },
+  jobId: string,
+  label: string,
+  units: number,
+  expected: number,
+) {
+  if (
+    !workspace.owner ||
+    !workspace.person ||
+    !workspace.id.startsWith("supabase:") ||
+    expected !== 0 ||
+    !Number.isSafeInteger(units) ||
+    units < 1
+  )
+    throw Error("Owner quote mismatch");
+  return transact(workspace.id, (data) => {
+    const account = accountOf(data, workspace.id);
+    const at = new Date().toISOString();
+    const cap = Number(process.env.STUDIO_OWNER_DAILY_UNITS ?? "100");
+    const used = account.ledger.reduce(
+      (total, e) =>
+        total + (e.kind === "owner" && e.at.slice(0, 10) === at.slice(0, 10) ? (e.ownerUnits ?? 0) : 0),
+      0,
+    );
+    if (account.ledger.some((e) => e.jobId === jobId) || !Number.isSafeInteger(cap) || used + units > cap)
+      return {
+        ok: false as const,
+        limited: true,
+        error: "Owner limit reached or duplicate job. Check credit history.",
+      };
+    account.ledger.push({
+      id: randomBytes(8).toString("hex"),
+      at,
+      jobId,
+      kind: "owner",
+      credits: 0,
+      ownerUnits: units,
+      note: "Owner access · " + label,
+    });
+    return { ok: true as const, watermark: false, credits: 0 };
   });
 }
 
@@ -372,7 +421,9 @@ export function refundLiveJob(workspaceId: string, jobId: string, computeStarted
       credits: Math.abs(spent.credits),
       jobId,
       computeStarted,
-      note: computeStarted ? "No completed clip. Credits returned." : "Spot launch did not start. Credits returned.",
+      note: computeStarted
+        ? "No completed clip. Credits returned."
+        : "Spot launch did not start. Credits returned.",
     });
   });
 }

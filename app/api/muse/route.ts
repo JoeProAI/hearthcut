@@ -1,8 +1,9 @@
+import { hostedReady } from "@/lib/studio-access";
 import { workspaceIdFrom } from "@/lib/workspace";
 import { storage } from "@/lib/media";
 import { inspectVideo, museQuote } from "@/lib/muse";
 import { router, validJob, museBody, terminalFailure, imageBytes } from "@/lib/openrouter";
-import { commitLiveJob, refundLiveJob } from "@/lib/billing-store";
+import { commitLiveJob, refundLiveJob, reserveOwnerRun } from "@/lib/billing-store";
 import { quoteJob } from "@/lib/billing";
 import { createHmac } from "node:crypto";
 export const maxDuration = 300;
@@ -10,7 +11,7 @@ const fail = (error: string, status = 400) => Response.json({ error }, { status 
 export async function POST(r: Request) {
   const key = process.env.OPENROUTER_API_KEY;
   if (
-    process.env.ENABLE_HOSTED_MUSE !== "true" ||
+    (process.env.ENABLE_HOSTED_MUSE !== "true" && process.env.ENABLE_TEAM_MUSE !== "true") ||
     !key ||
     !process.env.DATABASE_URL ||
     r.headers.get("origin") !== new URL(r.url).origin ||
@@ -19,7 +20,8 @@ export async function POST(r: Request) {
   )
     return fail("Hosted Muse is unavailable.", 403);
   const w = await workspaceIdFrom(r);
-  if ("error" in w || !w.person) return fail("Sign in to use purchased credits.", 401);
+  if ("error" in w || !w.person) return fail("Sign in to generate with Studio.", 401);
+  if (!hostedReady(w.owner === true)) return fail("Studio generation is unavailable.", 403);
   const b = await r.json().catch(() => null);
   if (b?.hosted !== true) return fail("Use a personal key directly with OpenRouter.", 403);
   const client = router(key);
@@ -30,13 +32,14 @@ export async function POST(r: Request) {
   try {
     const store = storage(w.id);
     if (b.id) {
-      if (!validJob(b.id) || !validJob(b.job) || b.signature !== sign(b.id, b.job)) return fail("Unknown render.", 403);
+      if (!validJob(b.id) || !validJob(b.job) || b.signature !== sign(b.id, b.job))
+        return fail("Unknown render.", 403);
       const poll = await client.poll(b.id);
       if (!poll.ok) return fail("Could not read render.", 502);
       const { status } = await poll.json();
       if (terminalFailure(status)) {
         await refundLiveJob(w.id, b.job);
-        return fail("Render failed. Credits returned.", 422);
+        return fail("Render failed. Any Studio credits spent were returned.", 422);
       }
       if (status !== "completed") return Response.json({ status });
       const download = await client.content(b.id);
@@ -65,7 +68,8 @@ export async function POST(r: Request) {
       await Promise.all(sources.map(inspectVideo)),
       prior ? await inspectVideo(prior) : 0,
     );
-    if (b.units !== quote.units || b.credits !== quote.credits) return fail("Estimate changed. Check your inputs.");
+    if (b.units !== quote.units || b.credits !== (w.owner ? 0 : quote.credits))
+      return fail("Estimate changed. Check your inputs.");
     const body = museBody({
       kind,
       count,
@@ -78,17 +82,24 @@ export async function POST(r: Request) {
       previous: prior,
     });
     const job = crypto.randomUUID();
-    const settled = await commitLiveJob(
-      w.id,
-      { ...quoteJob({ stages: ["ltx-2.5"] }), freeEligible: false, label: "Muse " + kind, credits: quote.credits },
-      job,
-      quote.credits,
-    );
-    if (!settled.ok) return fail(settled.error, 402);
+    const settled = w.owner
+      ? await reserveOwnerRun(w, job, "Muse " + kind, quote.credits, b.credits)
+      : await commitLiveJob(
+          w.id,
+          {
+            ...quoteJob({ stages: ["ltx-2.5"] }),
+            freeEligible: false,
+            label: "Muse " + kind,
+            credits: quote.credits,
+          },
+          job,
+          quote.credits,
+        );
+    if (!settled.ok) return fail(settled.error, settled.limited ? 429 : 402);
     const result = await client.submit(kind, body);
     if (!result.ok) {
       await refundLiveJob(w.id, job);
-      return fail("OpenRouter declined the request. Credits returned.", 422);
+      return fail("OpenRouter declined the request. Any Studio credits spent were returned.", 422);
     }
     const data = await result.json();
     if (kind === "image")

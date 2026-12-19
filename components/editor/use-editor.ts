@@ -47,6 +47,7 @@ interface Transport {
 const INITIAL_STAGES = STAGES.map((stage) => ({ id: stage.id, enabled: false }));
 
 export interface CreditView {
+  owner?: boolean;
   credits: number;
   starterCredits: number;
   entitlements: Entitlements;

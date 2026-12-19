@@ -12,6 +12,7 @@ export async function GET(request: Request) {
   const account = await readAccount(workspace.id);
   return NextResponse.json({
     ...account,
+    owner: workspace.owner === true,
     packs: CREDIT_PACKS,
     simulated:
       process.env.NODE_ENV !== "production" &&

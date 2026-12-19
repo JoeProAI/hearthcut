@@ -1,0 +1,402 @@
+.manual {
+  --soft: #aab8ce;
+  --edge: #222e41;
+  --ice: #91e0ff;
+  min-height: 100dvh;
+  background: #090e18;
+  color: #f3f7ff;
+  font:
+    500 15px/1.62 "Instrument Sans Variable",
+    sans-serif;
+}
+.manual a {
+  color: inherit;
+  text-decoration: none;
+}
+.manual header {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: #090e18f5;
+  border-bottom: 1px solid var(--edge);
+  backdrop-filter: blur(14px);
+}
+.manual header > div,
+.doclayout {
+  width: min(100%, 1350px);
+  margin: auto;
+  padding: 0 34px;
+  display: grid;
+  grid-template-columns: 235px minmax(0, 740px) 190px;
+  justify-content: space-between;
+  gap: clamp(28px, 4vw, 64px);
+}
+.manual header > div {
+  height: 72px;
+  align-items: center;
+}
+.docbrand {
+  font:
+    900 30px/1 "Big Shoulders Variable",
+    sans-serif;
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.docbrand i {
+  font-style: normal;
+  color: var(--ice);
+}
+.docbrand span {
+  font:
+    600 14px "Instrument Sans Variable",
+    sans-serif;
+  color: #cdd7ea;
+  margin-left: 13px;
+  border-left: 1px solid #344259;
+  padding-left: 13px;
+}
+.manual button,
+.manual select {
+  font: inherit;
+  background: #101928;
+  color: var(--soft);
+  border: 1px solid #2a3951;
+  border-radius: 9px;
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.manual button:hover,
+.manual a:hover,
+.manual a:focus-visible {
+  color: var(--ice);
+}
+.docsearch {
+  width: min(100%, 420px);
+  font-size: 14px !important;
+}
+.docsearch kbd {
+  margin-left: auto;
+  background: #202c41;
+  font:
+    11px "IBM Plex Mono",
+    monospace;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+.manual .docopen,
+.manual .docfilm a {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--ice);
+  color: #08101c;
+  padding: 9px 15px;
+  border-radius: 8px;
+  font:
+    700 14px "Instrument Sans Variable",
+    sans-serif;
+}
+.manual .docopen:hover,
+.manual .docfilm a:hover {
+  background: #cff2ff;
+  color: #030814;
+}
+.doclayout > nav,
+.doclayout > aside {
+  position: sticky;
+  top: 74px;
+  max-height: calc(100dvh - 80px);
+  overflow: auto;
+  align-self: start;
+  padding: 42px 0;
+}
+.manual nav b,
+.manual aside b {
+  display: block;
+  font-weight: 650;
+  font-size: 14px;
+  margin-bottom: 9px;
+}
+.manual nav div:not(:first-child) b {
+  margin-top: 25px;
+}
+.manual nav a,
+.manual aside a {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  color: var(--soft);
+  font-size: 14px;
+  padding: 8px 9px;
+  border-radius: 7px;
+  line-height: 1.45;
+}
+.manual nav a[aria-current] {
+  color: var(--ice);
+  background: #14283c;
+  font-weight: 650;
+}
+.manual aside a {
+  padding: 6px 0;
+  font-size: 13px;
+}
+.manual aside hr {
+  border: 0;
+  border-top: 1px solid var(--edge);
+  margin: 18px 0;
+}
+.manual main {
+  padding: 43px 0 80px;
+  min-width: 0;
+}
+.doctype,
+.docfilm small {
+  font:
+    600 12px "IBM Plex Mono",
+    monospace;
+  text-transform: uppercase;
+  color: var(--ice);
+  letter-spacing: 0.09em;
+}
+.doctype span {
+  color: #56708e;
+  margin: 0 5px;
+}
+.manual h1 {
+  font:
+    800 clamp(38px, 4vw, 56px) / 1.05 "Big Shoulders Variable",
+    sans-serif;
+  letter-spacing: -0.015em;
+  margin: 16px 0;
+}
+.manual p {
+  margin: 12px 0;
+  color: #c2cee0;
+  font-size: 16px;
+  line-height: 1.75;
+}
+.manual p.lead {
+  font-size: 18px;
+  color: var(--soft);
+  line-height: 1.56;
+  margin-bottom: 25px;
+}
+.docfilm {
+  position: relative;
+  isolation: isolate;
+  border-radius: 14px;
+  overflow: hidden;
+  padding: 30px;
+  min-height: 228px;
+  display: flex;
+  align-items: flex-end;
+}
+.docfilm video,
+.docfilm:after {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -2;
+}
+.docfilm:after {
+  content: "";
+  z-index: -1;
+  background: linear-gradient(60deg, #02081afa, transparent 80%);
+}
+.docfilm strong {
+  display: block;
+  font:
+    800 42px "Big Shoulders Variable",
+    sans-serif;
+  margin: 6px 0 20px;
+}
+.manual section {
+  scroll-margin-top: 100px;
+  margin-top: 36px;
+}
+.manual h2 {
+  font-size: 24px;
+  letter-spacing: -0.035em;
+  margin: 0 0 13px;
+}
+.manual code {
+  display: block;
+  font:
+    13px/1.5 "IBM Plex Mono",
+    monospace;
+  color: var(--ice);
+  padding: 12px 16px;
+  background: #111d2e;
+  border-radius: 8px;
+  margin: 8px 0;
+}
+.manual footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 44px;
+  border-top: 1px solid var(--edge);
+  padding-top: 22px;
+}
+.manual footer a {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--ice);
+  font-size: 14px;
+}
+.manual footer a:last-child {
+  margin-left: auto;
+}
+.docmenu {
+  display: none;
+}
+.manual dialog {
+  background: #101827;
+  border: 1px solid #344059;
+  border-radius: 16px;
+  width: min(92%, 550px);
+  color: white;
+  padding: 14px;
+  max-height: 75dvh;
+  margin: 12vh auto auto;
+}
+.manual dialog::backdrop {
+  background: #030611b8;
+  backdrop-filter: blur(5px);
+}
+.manual dialog > div,
+.doccalc > div,
+.doccalc label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+}
+.manual dialog > div {
+  border-bottom: 1px solid #374055;
+  padding: 0 6px 12px;
+}
+.manual dialog input {
+  border: 0;
+  outline: none;
+  flex: 1;
+  min-width: 0;
+  background: none;
+  font-size: 16px;
+}
+.manual dialog a {
+  display: block;
+  padding: 10px;
+  border-radius: 7px;
+}
+.manual dialog a:hover {
+  background: #1c2c45;
+}
+.manual dialog span,
+.doccalc small {
+  display: block;
+  font-size: 13px;
+  color: var(--soft);
+}
+.doccalc {
+  display: grid;
+  gap: 16px;
+  border: 1px solid #2c4467;
+  background: #101e32;
+  border-radius: 12px;
+  padding: 20px;
+}
+.doccalc output {
+  color: var(--ice);
+  font-size: 20px;
+  font-weight: 650;
+  border-top: 1px solid #304060;
+  padding-top: 15px;
+}
+.doccalc input {
+  width: 54%;
+  accent-color: var(--ice);
+}
+@media (max-width: 1090px) {
+  .manual header > div {
+    grid-template-columns: 210px 1fr auto;
+  }
+  .doclayout {
+    grid-template-columns: 210px minmax(0, 1fr);
+  }
+  .doclayout aside {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .manual header > div {
+    display: flex;
+    gap: 10px;
+    padding: 0 16px;
+    height: 62px;
+  }
+  .manual .docbrand {
+    font-size: 25px;
+    margin-right: auto;
+  }
+  .docbrand span {
+    margin-left: 8px;
+    padding-left: 8px;
+    font-size: 12px;
+  }
+  .manual .docopen {
+    font-size: 12px;
+    padding: 9px;
+  }
+  .docopen svg,
+  .docsearch span,
+  .docsearch kbd,
+  .doclayout > nav {
+    display: none;
+  }
+  .docsearch {
+    width: auto;
+    padding: 8px !important;
+  }
+  .doclayout {
+    display: block;
+    padding: 0 20px;
+  }
+  .manual main {
+    padding: 26px 0 60px;
+  }
+  .docmenu {
+    display: block;
+    border-bottom: 1px solid var(--edge);
+    padding: 10px 20px;
+    color: var(--soft);
+  }
+  .docmenu summary {
+    cursor: pointer;
+    font-size: 14px;
+  }
+  .docmenu nav {
+    padding-top: 15px;
+  }
+  .docfilm {
+    padding: 22px;
+    min-height: 196px;
+  }
+  .manual p.lead {
+    font-size: 16px;
+  }
+}
+@media (max-width: 365px) {
+  .docbrand span {
+    display: none;
+  }
+}
