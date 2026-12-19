@@ -205,7 +205,7 @@ export function Editor() {
         </div>
         <aside className="rightside" ref={side} hidden={focus}>
           <div className="pane" hidden={panel !== 0}>
-            <ShotPanel api={api} />
+            <ShotPanel api={api} open={open} active={panel === 0} />
           </div>
           <div className="pane" hidden={panel !== 1}>
             <MediaBin api={api} />

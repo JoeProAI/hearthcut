@@ -1,7 +1,7 @@
 import { escapeDrawtext, shellQuote } from "./plan";
 
 export const GIF_FPS = 12;
-export const GIF_DELAY_MS = 80;
+export const GIF_DELAY_MS = 1000 / GIF_FPS;
 export const GIF_MAX_EDGE = 480;
 export const DOLLAR_GIF_URL = "https://dollargif.com";
 export const DOLLAR_GIF_LABEL = "Make a custom 6s darkroom GIF on DollarGIF";

@@ -17,7 +17,7 @@ export interface LedgerEntry {
   id: string;
   at: string;
   watermark?: boolean;
-  kind: "launch" | "grant" | "spend" | "starter" | "refund";
+  kind: "launch" | "refill" | "grant" | "spend" | "starter" | "refund";
   credits: number;
   packId?: PackId;
   sessionId?: string;
@@ -95,7 +95,28 @@ function blank(workspaceId: string): WorkspaceAccount {
   };
 }
 
+// Called inside the wallet transaction. A visit can replenish one standard shot, never bank a streak.
+export function refillAmount(account: Pick<WorkspaceAccount, "starterCredits" | "ledger">, today: string) {
+  if (account.starterCredits >= 2 || !account.ledger.some((e) => e.kind === "starter")) return 0;
+  if (account.ledger.some((e) => ["starter", "launch", "refill"].includes(e.kind) && e.at.slice(0, 10) >= today))
+    return 0;
+  return 2 - account.starterCredits;
+}
 function enroll(account: WorkspaceAccount) {
+  if (process.env.ENABLE_CREW_REFILL === "true") {
+    const at = new Date().toISOString();
+    const credits = refillAmount(account, at.slice(0, 10));
+    if (credits) {
+      account.starterCredits += credits;
+      account.ledger.push({
+        id: randomBytes(8).toString("hex"),
+        at,
+        kind: "refill",
+        credits,
+        note: "Launch Crew daily refill",
+      });
+    }
+  }
   if (account.ledger.some((e) => e.kind === "launch")) return;
   account.starterCredits = STARTER_CREDITS;
   account.ledger.push({

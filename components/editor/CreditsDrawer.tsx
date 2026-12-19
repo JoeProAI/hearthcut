@@ -33,7 +33,8 @@ export function CreditsDrawer({ api }: { api: EditorController }) {
         <div>
           <strong>FREE LAUNCH CREW</strong>
           <span>
-            Browser editing, GIF and DollarGIF export, and Muse BYOK use zero studio credits. Meta bills your own key.
+            Browser editing, GIF and DollarGIF export, and Muse BYOK use zero studio credits. OpenRouter bills your own
+            key.
           </span>
           <span>
             {view
@@ -45,7 +46,7 @@ export function CreditsDrawer({ api }: { api: EditorController }) {
         <div>
           <strong>PAID CREDITS</strong>
           <span>One-time packs. No subscription.</span>
-          <span>Watermark off, 4K, and the full model list.</span>
+          <span>Keep working when free capacity runs out. Choose paid credits per shot.</span>
         </div>
       </div>
       <p className="bin-note">
@@ -64,7 +65,7 @@ export function CreditsDrawer({ api }: { api: EditorController }) {
             <strong>{pack.name}</strong>
             <em>${pack.priceUsd}</em>
             <span>
-              {pack.credits} CR · {pack.bonus}
+              {pack.credits} CR · {Math.floor(pack.credits / 2)} standard 720p shots
             </span>
             <small>{pack.detail}</small>
           </button>

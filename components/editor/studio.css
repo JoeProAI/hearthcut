@@ -1046,3 +1046,118 @@
     padding: 0;
   }
 }
+.studio .shots.first {
+  gap: 14px;
+}
+.first .quick {
+  display: grid;
+  gap: 7px;
+  padding: 15px;
+  background: linear-gradient(110deg, #182957, #0e1731);
+  border: 1px solid #364c7a;
+  border-radius: 10px;
+}
+.first .quick b {
+  font-size: 17px;
+}
+.first .quick .btn {
+  margin-top: 4px;
+  width: 100%;
+}
+.first .paths {
+  display: grid;
+  gap: 7px;
+}
+.studio .paths button:not(.btn) {
+  display: grid;
+  grid-template-columns: 24px 1fr 15px;
+  text-align: left;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 10px;
+  border-radius: 8px;
+  background: #11162a;
+  border: 1px solid #242e4b;
+  font: 650 15px var(--font-ui);
+}
+.paths svg {
+  width: 20px;
+  color: var(--cyan);
+}
+.paths svg:last-child {
+  width: 15px;
+  color: #91a1c8;
+}
+.paths small {
+  display: block;
+  font-weight: 400;
+  margin-top: 2px;
+}
+.studio .shots button.launch-badge {
+  font: 500 12px var(--font-ui);
+  text-align: left;
+  padding: 12px;
+  background: linear-gradient(125deg, #172668, #101836);
+}
+.studio .paths button:hover,
+.studio .shots button.launch-badge:hover {
+  border-color: var(--cyan);
+  background: #19264b;
+}
+.studio .shots button.backlab,
+.studio .shots .keys button,
+.studio .shots button.example,
+.studio .shots .result button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 0;
+  font: 600 13px var(--font-ui);
+  background: none;
+  border: 0;
+  color: var(--cyan);
+}
+.studio .shots .backlab:hover,
+.studio .shots .keys button:hover,
+.studio .shots button.example:hover {
+  text-decoration: underline;
+}
+.studio .shots .keys,
+.studio .shots .direction {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+}
+.studio .shots details {
+  font-size: 13px;
+  min-width: 0;
+}
+.studio .shots summary {
+  cursor: pointer;
+  color: var(--cyan);
+  padding: 5px 0;
+}
+.studio .shots .result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.studio .shots .result img {
+  width: 100%;
+  max-height: 230px;
+  object-fit: contain;
+}
+@media (max-height: 940px) and (min-width: 901px) {
+  .studio .shots.first {
+    gap: 10px;
+  }
+  .studio .paths button:not(.btn) {
+    padding: 8px 10px;
+  }
+  .first .quick {
+    padding: 11px;
+  }
+}

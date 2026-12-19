@@ -1,123 +1,105 @@
 import { workspaceIdFrom } from "@/lib/workspace";
-import { hash, storage } from "@/lib/media";
-import { inspectVideo, museQuote, ratios, sizes } from "@/lib/muse";
-import { MUSE } from "@/lib/models";
+import { storage } from "@/lib/media";
+import { inspectVideo, museQuote } from "@/lib/muse";
+import { router, validJob, museBody, terminalFailure, imageBytes } from "@/lib/openrouter";
 import { commitLiveJob, refundLiveJob } from "@/lib/billing-store";
 import { quoteJob } from "@/lib/billing";
 import { createHmac } from "node:crypto";
 export const maxDuration = 300;
 const fail = (error: string, status = 400) => Response.json({ error }, { status });
 export async function POST(r: Request) {
+  const key = process.env.OPENROUTER_API_KEY;
+  if (
+    process.env.ENABLE_HOSTED_MUSE !== "true" ||
+    !key ||
+    !process.env.DATABASE_URL ||
+    r.headers.get("origin") !== new URL(r.url).origin ||
+    r.headers.has("x-meta-key") ||
+    r.headers.has("authorization")
+  )
+    return fail("Hosted Muse is unavailable.", 403);
   const w = await workspaceIdFrom(r);
-  if ("error" in w) return fail(w.error, 401);
+  if ("error" in w || !w.person) return fail("Sign in to use purchased credits.", 401);
   const b = await r.json().catch(() => null);
-  if (!b) return fail("Invalid request");
-  const hosted = b.hosted === true;
-  if (hosted && (process.env.ENABLE_HOSTED_MUSE !== "true" || !process.env.DATABASE_URL))
-    return fail("Hosted Muse is off.", 403);
-  const key = hosted ? process.env.META_API_KEY : r.headers.get("x-meta-key");
-  if (!key) return fail("Enter your Meta key.");
-  const sign = (id: string) =>
+  if (b?.hosted !== true) return fail("Use a personal key directly with OpenRouter.", 403);
+  const client = router(key);
+  const sign = (id: string, job: string) =>
     createHmac("sha256", key)
-      .update(JSON.stringify([w.id, id, hosted]))
+      .update(JSON.stringify(["studio-muse", w.id, id, job]))
       .digest("hex");
-  const call = (path: string, body?: unknown) =>
-    fetch("https://api.meta.ai/v1/" + path, {
-      method: body ? "POST" : "GET",
-      redirect: "error",
-      headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
-      body: body ? JSON.stringify(body) : undefined,
-      cache: "no-store",
-    });
-  const job = crypto.randomUUID();
-  let charged = false;
   try {
     const store = storage(w.id);
     if (b.id) {
-      if (!/^[a-zA-Z0-9_-]{1,180}$/.test(b.id) || b.signature !== sign(b.id)) return fail("Unknown render.", 403);
-      const path = "videos/" + b.id;
-      const status = await call(path);
-      if (!status.ok) return fail("Could not read render.", 502);
-      const data = await status.json();
-      if (data.status === "failed")
-        return fail(
-          data.error?.code === "content_policy_violation" ? "content_policy_violation" : "Meta render failed.",
-        );
-      if (data.status !== "completed") return Response.json({ status: data.status });
-      const download = await call(path + "/content");
-      if (!download.ok) return fail("Could not download render.", 502);
+      if (!validJob(b.id) || !validJob(b.job) || b.signature !== sign(b.id, b.job)) return fail("Unknown render.", 403);
+      const poll = await client.poll(b.id);
+      if (!poll.ok) return fail("Could not read render.", 502);
+      const { status } = await poll.json();
+      if (terminalFailure(status)) {
+        await refundLiveJob(w.id, b.job);
+        return fail("Render failed. Credits returned.", 422);
+      }
+      if (status !== "completed") return Response.json({ status });
+      const download = await client.content(b.id);
+      if (!download.ok) return fail("Could not download result.", 502);
       return Response.json({ urls: [await store.save(Buffer.from(await download.arrayBuffer()), "mp4")] });
     }
     const { kind, count, prompt, ratio, size, images = [], videos = [], audios = [], previous } = b;
-    const image = kind === "image";
     if (
+      !["image", "video"].includes(kind) ||
       typeof prompt !== "string" ||
-      !prompt.trim() ||
-      prompt.length > 5000 ||
+      !Number.isInteger(b.credits) ||
       ![images, videos, audios].every(Array.isArray) ||
-      images.length > (image ? 10 : 20) ||
+      images.length > 20 ||
       videos.length > 5 ||
       audios.length > 5 ||
-      (image ? videos.length || previous || audios.length || !sizes.includes(size) : !ratios.includes(ratio))
+      images.some((n: string) => !/[.](png|jpg|webp)$/.test(n)) ||
+      audios.some((n: string) => !/[.](wav|mp3|m4a)$/.test(n)) ||
+      [...videos, ...(previous ? [previous] : [])].some((n) => !/[.](mp4|mov)$/.test(n))
     )
-      return fail("Check prompt, references and size.");
-    const videoUrls = (await Promise.all(videos.map(store.get))) as string[];
-    const prior = previous ? await store.get(previous) : null;
+      return fail("Check your inputs.");
+    const sources = await Promise.all<string>(videos.map(store.get));
+    const prior = previous ? await store.get(previous) : undefined;
     const quote = museQuote(
       kind,
       count,
-      await Promise.all(videoUrls.map(inspectVideo)),
+      await Promise.all(sources.map(inspectVideo)),
       prior ? await inspectVideo(prior) : 0,
     );
-    if (b.units !== quote.units) return fail("Input duration changed. Review your estimate.");
-    const pics = await Promise.all(images.map(async (name: string) => ({ image_url: await store.get(name) })));
-    const common = { prompt, safety_identifier: hash(w.id) };
-    const body = image
-      ? { ...common, model: MUSE.image, n: count, size, output_format: "png", ...(pics.length ? { images: pics } : {}) }
-      : {
-          ...common,
-          model: MUSE.video,
-          ratio,
-          duration: count,
-          resolution: "720p",
-          ...(pics.length ? { reference_images: pics } : {}),
-          ...(videoUrls.length ? { reference_videos: videoUrls.map((video_url) => ({ video_url })) } : {}),
-          ...(prior ? { previous_video: { video_url: prior } } : {}),
-          ...(audios.length
-            ? {
-                reference_audios: await Promise.all(
-                  audios.map(async (name: string) => ({ audio_url: await store.get(name) })),
-                ),
-              }
-            : {}),
-        };
-    if (hosted) {
-      const settlement = await commitLiveJob(
-        w.id,
-        { ...quoteJob({ stages: ["ltx-2.5"] }), label: "Muse " + kind, credits: quote.credits },
-        job,
-      );
-      if (!settlement.ok) return fail(settlement.error, 402);
-      charged = true;
+    if (b.units !== quote.units || b.credits !== quote.credits) return fail("Estimate changed. Check your inputs.");
+    const body = museBody({
+      kind,
+      count,
+      prompt,
+      ratio,
+      size,
+      images: await Promise.all(images.map(store.get)),
+      audios: await Promise.all(audios.map(store.get)),
+      videos: sources,
+      previous: prior,
+    });
+    const job = crypto.randomUUID();
+    const settled = await commitLiveJob(
+      w.id,
+      { ...quoteJob({ stages: ["ltx-2.5"] }), freeEligible: false, label: "Muse " + kind, credits: quote.credits },
+      job,
+      quote.credits,
+    );
+    if (!settled.ok) return fail(settled.error, 402);
+    const result = await client.submit(kind, body);
+    if (!result.ok) {
+      await refundLiveJob(w.id, job);
+      return fail("OpenRouter declined the request. Credits returned.", 422);
     }
-    const result = await call(image ? (pics.length ? "images/edits" : "images/generations") : "videos", body);
-    if (!result.ok && charged) await refundLiveJob(w.id, job);
     const data = await result.json();
-    if (!result.ok)
-      return fail(
-        data.error?.code === "content_policy_violation"
-          ? "content_policy_violation"
-          : "Meta rejected the request. Check your key, balance and references.",
-        422,
-      );
-    if (image)
+    if (kind === "image")
       return Response.json({
         urls: await Promise.all(
-          data.data.map((item: { b64_json: string }) => store.save(Buffer.from(item.b64_json, "base64"), "png")),
+          imageBytes(data, count).map((value) => store.save(Buffer.from(value, "base64"), "png")),
         ),
       });
-    return Response.json({ id: data.id, signature: sign(data.id) });
+    if (!validJob(data.id)) throw Error();
+    return Response.json({ id: data.id, job, signature: sign(data.id, job) });
   } catch {
-    return fail("Muse request incomplete. Check storage and input format before retrying.", 502);
+    return fail("Muse request incomplete. Check your credit history before retrying.", 502);
   }
 }

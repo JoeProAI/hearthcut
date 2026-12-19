@@ -8,7 +8,11 @@ export async function POST(r: Request) {
     return Response.json({ error: "Use a file under 512 MB." }, { status: 400 });
   try {
     const name = crypto.randomUUID() + "." + ext;
-    return Response.json({ name, url: await storage(w.id).put(name, size) });
+    const store = storage(w.id);
+    return Response.json(
+      { name, url: await store.put(name, size), read: await store.get(name) },
+      { headers: { "Cache-Control": "no-store" } },
+    );
   } catch {
     return Response.json({ error: "Check studio storage and media format." }, { status: 400 });
   }

@@ -3,6 +3,7 @@ import { auth, workspaceIdFrom } from "@/lib/workspace";
 import { cookies } from "next/headers";
 export async function GET(r: Request) {
   return Response.json({
+    refill: process.env.ENABLE_CREW_REFILL === "true",
     watermark: watermarkEnabled(),
     progress:
       process.env.ENABLE_STUDIO_PROGRESS === "true" && auth()
@@ -10,7 +11,7 @@ export async function GET(r: Request) {
         : null,
     enabled: !!auth(),
     signedIn: "id" in (await workspaceIdFrom(r)),
-    hosted: process.env.ENABLE_HOSTED_MUSE === "true" && !!process.env.META_API_KEY && !!process.env.DATABASE_URL,
+    hosted: process.env.ENABLE_HOSTED_MUSE === "true" && !!process.env.OPENROUTER_API_KEY && !!process.env.DATABASE_URL,
     shots: process.env.ENABLE_STUDIO_SHOTS === "true",
   });
 }

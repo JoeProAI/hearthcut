@@ -598,4 +598,4 @@ export function assertKnownPicks(raw: unknown): { picks: ModelPicks } | { error:
   return { picks: resolveModelPicks(body as Partial<ModelPicks>) };
 }
 
-export const MUSE = { video: "muse-video-2.0", image: "muse-image-2.0" } as const;
+export const MUSE = { video: "meta/muse-video-2", image: "meta/muse-image-2" } as const;

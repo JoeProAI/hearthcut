@@ -1,15 +1,18 @@
 "use client";
+import Image from "next/image";
 import { Repeat2, MoveRight, Blend, Waves, Maximize2, Zap, Ticket, Clapperboard } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
+import { router, personalMuse, rejection } from "@/lib/openrouter";
+import { Download, Film, ImagePlus, ChevronRight, Scissors, ArrowLeft } from "lucide-react";
 import { watchStages } from "@/lib/progress";
 import { inspectVideo, museQuote, ratios, sizes } from "@/lib/muse";
 import { shots, shotQuote, type Shot } from "@/lib/shots";
 import type { EditorController } from "./use-editor";
 
-async function post(path: string, data: object, key = "") {
+async function post(path: string, data: object) {
   const r = await fetch("/api/" + path, {
     method: "POST",
-    headers: { "Content-Type": "application/json", ...(key ? { "x-meta-key": key } : {}) },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
     redirect: "error",
   });
@@ -17,7 +20,7 @@ async function post(path: string, data: object, key = "") {
   if (!r.ok) throw Error(result.error || "Request failed.");
   return result;
 }
-async function upload(file: Blob, name: string) {
+async function upload(file: Blob, name: string, read = false) {
   const ext = name
     .toLowerCase()
     .split(".")
@@ -26,19 +29,97 @@ async function upload(file: Blob, name: string) {
   const entry = await post("media", { size: file.size, ext });
   if (!(await fetch(entry.url, { method: "PUT", headers: { "If-None-Match": "*" }, body: file })).ok)
     throw Error("Upload failed.");
-  return entry.name as string;
+  return (read ? entry.read : entry.name) as string;
 }
 type Ref = { file: File; kind: "images" | "videos" | "audios" | "previous"; seconds: number };
-export function ShotPanel({ api }: { api: EditorController }) {
+function asData(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.onerror = () => reject(Error("Could not read reference."));
+    r.readAsDataURL(file);
+  });
+}
+export function ShotPanel({
+  api,
+  open,
+  active,
+}: {
+  active: boolean;
+  api: EditorController;
+  open: (panel: number) => void;
+}) {
+  const [start, home] = useState(true),
+    [hasKey, present] = useState(false);
+  const secret = useRef<HTMLInputElement>(null),
+    pending = useRef<AbortController | null>(null),
+    results = useRef<string[]>([]);
+  function clear() {
+    pending.current?.abort();
+    if (secret.current) secret.current.value = "";
+    present(false);
+  }
+  function release() {
+    results.current.forEach((url) => URL.revokeObjectURL(url));
+    results.current = [];
+  }
+  useEffect(() => {
+    const reset = () => {
+      clear();
+      release();
+      show([]);
+      say("");
+      pro(false);
+      attach([]);
+      describe("");
+    };
+    window.addEventListener("studio-auth", reset);
+    window.addEventListener("pagehide", reset);
+    return () => {
+      window.removeEventListener("studio-auth", reset);
+      window.removeEventListener("pagehide", reset);
+      pending.current?.abort();
+      release();
+    };
+  }, []);
+  function select(value: string) {
+    if (value === "ltx" || start) clear();
+    modeSet(value);
+    home(false);
+    length(5);
+    say("");
+    show([]);
+    release();
+    pro(false);
+  }
+  async function checkKey() {
+    const controller = new AbortController();
+    pending.current = controller;
+    wait(true);
+    try {
+      const r = await router(secret.current?.value.trim() || "", controller.signal).check();
+      if (!controller.signal.aborted)
+        say(r.ok ? "OpenRouter accepted this key. No credits spent." : rejection(r.status));
+    } catch {
+      say("Could not verify your key.");
+    } finally {
+      wait(false);
+    }
+  }
+
   const [mode, modeSet] = useState("ltx"),
     [action, choose] = useState<Shot>("Retake"),
     [prompt, describe] = useState(""),
     [hd, quality] = useState(false),
     [seconds, length] = useState(5);
   const [paid, setPaid] = useState(false);
-  const [config, configure] = useState({ hosted: false, shots: false, watermark: null as boolean | null }),
+  const [config, configure] = useState({
+      refill: false,
+      hosted: false,
+      shots: false,
+      watermark: null as boolean | null,
+    }),
     [hosted, pro] = useState(false),
-    [key, enter] = useState(""),
     [refs, attach] = useState<Ref[]>([]),
     [count, quantity] = useState(1),
     [ratio, shape] = useState("16:9"),
@@ -46,6 +127,9 @@ export function ShotPanel({ api }: { api: EditorController }) {
   const [message, say] = useState(""),
     [busy, wait] = useState(false),
     [urls, show] = useState<string[]>([]);
+  useEffect(() => {
+    if (!active && !busy) clear();
+  }, [active, busy]);
   useEffect(() => {
     fetch("/api/session")
       .then((r) => r.json())
@@ -78,7 +162,12 @@ export function ShotPanel({ api }: { api: EditorController }) {
         selected.filter((r) => r.kind === "audios").length > 5
       )
         invalid = "Too many references.";
-      if (!hosted && !key.trim()) invalid = "Enter your Meta key.";
+      if (previous && videos.length) invalid = "For an extension, remove other video references.";
+      else if (hosted && (!api.creditView || api.creditView.credits < quote.credits))
+        invalid = "Select a personal key or add paid credits.";
+      else if (!hosted && !hasKey) invalid = "Use an OpenRouter key starting with sk-or-.";
+      else if (!hosted && selected.some((r) => r.kind !== "images") && !api.creditView)
+        invalid = "Sign in to upload audio or video references.";
     } else if (!target || !api.assetFor(target.assetId)?.url) invalid = "Select an imported shot.";
     else if (action === "Bridge" && (!next || !api.assetFor(next.assetId)?.url))
       invalid = "Select a shot with another clip after it.";
@@ -114,6 +203,10 @@ export function ShotPanel({ api }: { api: EditorController }) {
     }
   }
   async function run() {
+    if (invalid || busy) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    release();
     wait(true);
     say("Preparing media…");
     show([]);
@@ -154,24 +247,38 @@ export function ShotPanel({ api }: { api: EditorController }) {
           audios: [],
         };
         for (const ref of selected) {
-          const name = await upload(ref.file, ref.file.name);
+          const name =
+            !hosted && ref.kind === "images" ? await asData(ref.file) : await upload(ref.file, ref.file.name, !hosted);
           if (ref.kind === "previous") inputs.previous = name;
           else inputs[ref.kind].push(name);
         }
-        const token = hosted ? "" : key.trim();
-        say("Submitting to Meta…");
-        result = await post(
-          "muse",
-          { kind: mode, count: image ? count : seconds, prompt, ratio, size, hosted, ...inputs, units: quote?.units },
-          token,
-        );
-        if (!image) {
-          const ticket = { id: result.id, signature: result.signature, hosted };
-          for (let i = 0; i < 180 && !result.urls; i++) {
-            say("Meta · " + (result.status || "queued"));
-            await new Promise((resolve) => setTimeout(resolve, 4000));
-            result = await post("muse", ticket, token);
+        controller.signal.throwIfAborted();
+        const request = {
+          kind: image ? ("image" as const) : ("video" as const),
+          count: image ? count : seconds,
+          prompt,
+          ratio,
+          size,
+          ...inputs,
+        };
+        say("Submitting to OpenRouter…");
+        if (!hosted) {
+          const blobs = await personalMuse(secret.current!.value.trim(), request, controller.signal, say);
+          controller.signal.throwIfAborted();
+          results.current = blobs.map((blob) => URL.createObjectURL(blob));
+          result = { urls: results.current };
+        } else {
+          result = await post("muse", { ...request, hosted: true, units: quote?.units, credits: quote?.credits });
+          if (!image) {
+            const ticket = { id: result.id, signature: result.signature, job: result.job, hosted: true };
+            for (let i = 0; i < 180 && !result.urls; i++) {
+              say("OpenRouter · " + (result.status || "queued"));
+              await new Promise((resolve) => setTimeout(resolve, 4000));
+              controller.signal.throwIfAborted();
+              result = await post("muse", ticket);
+            }
           }
+          controller.signal.throwIfAborted();
         }
       }
       if (!result.urls) throw Error("Timed out. Check your provider before retrying.");
@@ -179,24 +286,113 @@ export function ShotPanel({ api }: { api: EditorController }) {
       if (!image) {
         const response = await fetch(result.urls[0]);
         if (!response.ok) throw Error("Use the result link to recover the clip.");
-        await api.addFiles(
+        const added = await api.addFiles(
           [new File([await response.blob()], (local ? action : "Muse") + ".mp4", { type: "video/mp4" })],
           local ? { target, insert: action === "Extend" || action === "Bridge", compare: finish } : undefined,
         );
+        if (!added) throw Error("Download the result to view it in another player.");
+        if (!local) api.seek(api.videoClips.at(-1)?.end ?? 0, true);
       }
-      say("Render ready.");
+      say(image ? "Keyframes ready. Save one or animate it." : "Added to your timeline.");
     } catch (e) {
-      say((e as Error).message);
+      say(controller.signal.aborted ? "Stopped waiting. Check OpenRouter before resubmitting." : (e as Error).message);
     } finally {
       wait(false);
-      void api.refreshCredits();
+      if (local || hosted) void api.refreshCredits();
     }
   }
   const free = !paid;
+  const starter = api.creditView?.starterCredits ?? 10;
+  const offer = (
+    <button className="launch-badge" onClick={() => api.setCreditsOpen(true)}>
+      <Ticket size={17} />
+      <span>
+        <b>Free Launch Crew</b> {config.watermark === false ? "(Early Access · No Watermark)" : "(Early Access)"}
+        <small>
+          {api.creditView ? starter + " starter credits left. " : "Sign in for 10 starter credits. "}
+          {config.watermark === false
+            ? "Free exports stay clean during early testing."
+            : config.watermark
+              ? "Free GPU shots carry a watermark."
+              : ""}
+          {config.refill ? " Starter balances below 2 refill to 2 daily at midnight UTC." : ""}
+        </small>
+      </span>
+    </button>
+  );
+  if (start)
+    return (
+      <section className="shots first">
+        <header className="lab-title">
+          <h2>Quick start</h2>
+          <span>Shot lab</span>
+        </header>
+        <div className="quick">
+          <b>{api.demo ? "Try the sample reel" : "Make a reaction GIF"}</b>
+          <small>Save a 3 second loop. No sign in needed.</small>
+          <button
+            className="btn btn-cyan"
+            disabled={!api.videoClips.length || !!api.busy}
+            onClick={async () => {
+              say("");
+              const done = await api.exportGif({ seconds: 3, top: "", bottom: "" });
+              say(done ? "GIF saved. Add captions in Export." : "Could not save the loop. Check your clip.");
+            }}
+          >
+            <Download size={16} />
+            {api.busy === "export" ? Math.round(api.exportProgress * 100) + "%" : "Download GIF · Free"}
+          </button>
+          {message && <small role="status">{message}</small>}
+        </div>
+        <div className="paths">
+          <button onClick={() => open(4)}>
+            <Scissors />
+            <span>
+              Edit a loop<small>Captions, timing and export · Free</small>
+            </span>
+            <ChevronRight />
+          </button>
+          <button onClick={() => select("ltx")}>
+            <Clapperboard />
+            <span>
+              Improve a shot<small>Smooth or extend · From 1 credit</small>
+            </span>
+            <ChevronRight />
+          </button>
+          <button onClick={() => select("video")}>
+            <Film />
+            <span>
+              Generate a video<small>Muse Video 2 · From $0.32 with your key</small>
+            </span>
+            <ChevronRight />
+          </button>
+          <button onClick={() => select("image")}>
+            <ImagePlus />
+            <span>
+              Create a keyframe<small>Muse Image 2 · $0.01 with your key</small>
+            </span>
+            <ChevronRight />
+          </button>
+        </div>
+        {offer}
+      </section>
+    );
   return (
     <section className="shots">
       <header className="lab-title">
-        <h2>Shot lab</h2>
+        <button
+          className="backlab"
+          disabled={busy}
+          onClick={() => {
+            clear();
+            release();
+            show([]);
+            say("");
+            home(true);
+          }}
+        >
+          <ArrowLeft size={15} /> Shot lab
+        </button>
         <span>{target ? "Shot " + String(index + 1).padStart(2, "0") : "New take"}</span>
       </header>{" "}
       <fieldset disabled={busy}>
@@ -206,15 +402,12 @@ export function ShotPanel({ api }: { api: EditorController }) {
             aria-label="Engine"
             value={mode}
             onChange={(e) => {
-              modeSet(e.target.value);
-              length(5);
-              say("");
-              show([]);
+              select(e.target.value);
             }}
           >
-            <option value="ltx">LTX-2.5 · Daytona GPU</option>
-            <option value="video">Muse Video 2.0 · 20 refs · BYOK{config.hosted ? " / Pro" : ""}</option>
-            <option value="image">Muse Image 2.0 · 2K · BYOK{config.hosted ? " / Pro" : ""}</option>
+            <option value="ltx">Edit shot · LTX 2.5</option>
+            <option value="video">Muse Video 2 · OpenRouter{config.hosted ? " / Pro" : ""}</option>
+            <option value="image">Muse Image 2 · OpenRouter{config.hosted ? " / Pro" : ""}</option>
           </select>
         </div>
         {local ? (
@@ -252,7 +445,16 @@ export function ShotPanel({ api }: { api: EditorController }) {
           <>
             {config.hosted && (
               <label>
-                <input type="checkbox" checked={hosted} onChange={(e) => pro(e.target.checked)} /> Use Pro credits
+                <input
+                  type="checkbox"
+                  checked={hosted}
+                  onChange={(e) => {
+                    clear();
+                    pro(e.target.checked);
+                    say("");
+                  }}
+                />{" "}
+                Use Pro credits
               </label>
             )}
             {!hosted && (
@@ -260,62 +462,120 @@ export function ShotPanel({ api }: { api: EditorController }) {
                 <input
                   type="password"
                   autoComplete="off"
-                  aria-label="Meta key"
-                  placeholder="dev.meta.ai key · memory only"
-                  value={key}
-                  onChange={(e) => enter(e.target.value)}
+                  aria-label="OpenRouter key"
+                  ref={secret}
+                  spellCheck={false}
+                  placeholder="OpenRouter key · sk-or-…"
+                  onChange={(e) => {
+                    present(/^sk-or-\S+$/.test(e.target.value.trim()));
+                    say("");
+                  }}
                 />
-                <button onClick={() => enter("")}>Clear Key</button>
+                <div className="keys">
+                  <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noreferrer">
+                    Get a limited key ↗
+                  </a>
+                  <button disabled={!hasKey} onClick={() => void checkKey()}>
+                    Check key
+                  </button>
+                  <button
+                    onClick={() => {
+                      clear();
+                      say("");
+                    }}
+                  >
+                    Clear
+                  </button>
+                </div>
+                <small>
+                  Sent only to OpenRouter. Cleared on reload or when you leave after a request. Studio charges 0
+                  credits.
+                </small>
               </>
             )}
-            <label>
-              Add references
-              <input
-                type="file"
-                multiple
-                accept={image ? "image/*" : "image/*,audio/*,video/mp4,video/quicktime"}
-                onChange={(e) => {
-                  void add(Array.from(e.target.files || []));
-                  e.target.value = "";
-                }}
-              />
-            </label>
-            {!image && (
+            <details open={selected.length > 0 || undefined}>
+              <summary>References · Optional {selected.length || ""}</summary>
+              <small>
+                {image
+                  ? "Use up to 10 images."
+                  : "Audio and video use temporary Studio links. For an extension use one 720p clip at 24 fps."}
+              </small>
               <label>
-                Continue a previous video
+                Add references
                 <input
                   type="file"
-                  accept="video/mp4,video/quicktime"
+                  multiple
+                  accept={
+                    image
+                      ? "image/jpeg,image/webp,image/png"
+                      : "image/jpeg,image/webp,image/png,audio/mpeg,audio/wav,audio/mp4,video/mp4,video/quicktime"
+                  }
                   onChange={(e) => {
-                    void add(Array.from(e.target.files || []), true);
+                    void add(Array.from(e.target.files || []));
                     e.target.value = "";
                   }}
                 />
               </label>
-            )}
-            {selected.map((r, i) => (
-              <button key={i} onClick={() => attach(refs.filter((f) => f !== r))}>
-                {r.kind} · {r.file.name} ×
-              </button>
-            ))}
+              {!image && (
+                <label>
+                  Continue a previous video
+                  <input
+                    type="file"
+                    accept="video/mp4,video/quicktime"
+                    onChange={(e) => {
+                      void add(Array.from(e.target.files || []), true);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+              )}
+              {selected.map((r, i) => (
+                <button key={i} onClick={() => attach(refs.filter((f) => f !== r))}>
+                  {r.kind} · {r.file.name} ×
+                </button>
+              ))}
+            </details>
           </>
         )}
         {!finish && (
           <>
-            <label className="direction">Shot direction</label>
+            <div className="direction">
+              {image ? "Describe your image" : "Shot direction"}{" "}
+              <button
+                className="example"
+                type="button"
+                onClick={() =>
+                  describe(
+                    image
+                      ? "A red sailboat crossing a silver lake in fog, wide film still"
+                      : "Follow a red sailboat across a misty lake. Slow dolly in, gentle waves and distant gulls.",
+                  )
+                }
+              >
+                Use example
+              </button>
+            </div>
             <textarea
               aria-label="Shot direction"
               value={prompt}
               maxLength={4000}
               onChange={(e) => describe(e.target.value)}
-              placeholder="Describe the motion, light and sound…"
+              placeholder={image ? "Subject, setting and style…" : "Describe the motion, light and sound…"}
             />
             <div className="specs">
               {image ? (
                 <>
                   <select aria-label="Size" value={size} onChange={(e) => resize(e.target.value)}>
                     {sizes.map((s) => (
-                      <option key={s}>{s}</option>
+                      <option key={s} value={s}>
+                        {s === "2048x1152"
+                          ? "Wide · 2K"
+                          : s === "1152x2048"
+                            ? "Portrait · 2K"
+                            : s === "2048x2048"
+                              ? "Square · 2K"
+                              : "Square · 1K"}
+                      </option>
                     ))}
                   </select>
                   <input
@@ -339,9 +599,16 @@ export function ShotPanel({ api }: { api: EditorController }) {
                       <option value="1">1080p</option>
                     </select>
                   ) : (
-                    <select aria-label="Ratio" value={ratio} onChange={(e) => shape(e.target.value)}>
+                    <select
+                      disabled={!!previous}
+                      aria-label="Ratio"
+                      value={ratio}
+                      onChange={(e) => shape(e.target.value)}
+                    >
                       {ratios.map((s) => (
-                        <option key={s}>{s}</option>
+                        <option key={s} value={s}>
+                          {s}
+                        </option>
                       ))}
                     </select>
                   )}
@@ -373,19 +640,21 @@ export function ShotPanel({ api }: { api: EditorController }) {
             </select>
           </label>
         )}
-        {!local && !hosted && <small>0 studio credits. Meta bills your key directly.</small>}
+
         <output>
           {local ? (
             <>
               {spec.quote.credits} {free ? "starter" : "paid"} cr
-              {spec.warm > 0 ? " · $" + spec.warm.toFixed(4) + " warm / 5s" : " · unbenchmarked"}
+              {api.creditView
+                ? " · " + Math.max(0, (free ? starter : api.creditView.credits) - spec.quote.credits) + " left after"
+                : " · 10 free at sign in"}
             </>
           ) : quote ? (
             <>
               {image
-                ? count + " images"
+                ? count + (count === 1 ? " image" : " images")
                 : seconds + "s out + " + quote.input.toFixed(2) + "s in = " + quote.units.toFixed(2) + "s billed"}{" "}
-              · {hosted ? quote.credits + " cr" : "$" + quote.usd.toFixed(2) + " Meta"}
+              · {hosted ? quote.credits + " cr" : "≈ $" + quote.usd.toFixed(2) + " OpenRouter"}
             </>
           ) : null}
         </output>
@@ -398,28 +667,35 @@ export function ShotPanel({ api }: { api: EditorController }) {
           {local ? (finish ? "Run " + action : action + " shot") : image ? "Create keyframes" : "Generate video"}
         </button>
       </fieldset>
-      {(message || (invalid && api.creditView)) && <small role="status">{message || invalid}</small>}
-      <div className="launch-badge">
-        <Ticket size={17} />{" "}
-        <div>
-          <b>Free Launch Crew</b> {config.watermark === false ? "(Early Access · No Watermark)" : "(Early Access)"}
-          <small>
-            {api.creditView
-              ? api.creditView.starterCredits + " starter credits left. "
-              : "Sign in for 10 starter credits. "}
-            {config.watermark === false
-              ? "Free exports stay clean during early testing."
-              : config.watermark
-                ? "Free GPU shots carry the studio.dollargif.com mark."
-                : ""}
-          </small>
-        </div>
-      </div>
+      {(message || (invalid && (api.creditView || !local))) && <small role="status">{message || invalid}</small>}
       {urls.map((url, i) => (
-        <a key={i} href={url} target="_blank" rel="noreferrer">
-          Open result {i + 1} ↗
-        </a>
+        <div className="result" key={url}>
+          {image && <Image unoptimized width={480} height={270} src={url} alt={"Keyframe " + (i + 1)} />}
+          <a href={url} download={"muse-" + (i + 1) + (image ? ".png" : ".mp4")} target="_blank" rel="noreferrer">
+            Save {image ? "image" : "video"} {i + 1}
+          </a>
+          {image && (
+            <button
+              onClick={async () => {
+                const result = await fetch(url);
+                if (!result.ok) return say("Image unavailable.");
+                const file = new File([await result.blob()], "keyframe.png", { type: "image/png" });
+                attach([{ file, kind: "images", seconds: 0 }]);
+                select("video");
+                describe("");
+              }}
+            >
+              Animate this image →
+            </button>
+          )}
+        </div>
       ))}
+      {local && api.creditView && starter < spec.quote.credits && (
+        <button className="backlab" onClick={() => api.setCreditsOpen(true)}>
+          See packs · $9 buys 25 standard 720p shots
+        </button>
+      )}
+      {local && offer}
     </section>
   );
 }
