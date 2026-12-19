@@ -61,7 +61,7 @@ export function Editor() {
     requestAnimationFrame(() => {
       if (side.current) side.current.scrollTop = 0;
       if (matchMedia("(max-width: 900px)").matches)
-        side.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+        (side.current?.querySelector(".pane:not([hidden]) .debut") ?? side.current)?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
   }
   const clips = api.videoClips;

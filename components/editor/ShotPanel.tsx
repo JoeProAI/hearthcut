@@ -340,35 +340,6 @@ export function ShotPanel({
         </header>
         <QuickTakes api={api} />
         <div className="paths">
-          <button disabled={!api.videoClips.length || !!api.busy} onClick={async () => {
-            say("");
-            const done = await api.exportGif({ seconds: 3, top: "", bottom: "" });
-            say(done ? "GIF saved." : "Could not save the loop. Check your clip.");
-          }}>
-            <Download />
-            <span>{api.busy === "export" ? Math.round(api.exportProgress * 100) + "%" : "Save a reaction GIF"}
-              <small>3 second loop · Free</small></span><ChevronRight />
-          </button>
-          {message && <small role="status">{message}</small>}
-          <button onClick={() => open(4)}>
-            <Scissors />
-            <span>Edit a loop<small>Captions, timing and export · Free</small></span>
-            <ChevronRight />
-          </button>
-          <button onClick={() => select("ltx")}>
-            <Clapperboard />
-            <span>
-              Improve a shot<small>Smooth or extend · From 1 credit</small>
-            </span>
-            <ChevronRight />
-          </button>
-          <button onClick={() => select("comfy")}>
-            <Waves />
-            <span>
-              ComfyUI workflows<small>{config.comfy ? "Smooth or upscale · From 1 credit" : "Explore Smooth and Upscale · Preview"}</small>
-            </span>
-            <ChevronRight />
-          </button>
           <button onClick={() => select("video")}>
             <Film />
             <span>
@@ -380,6 +351,35 @@ export function ShotPanel({
             <ImagePlus />
             <span>
               Create a keyframe<small>Muse Image 2 · Meta or OpenRouter</small>
+            </span>
+            <ChevronRight />
+          </button>
+          <button disabled={!api.videoClips.length || !!api.busy} onClick={async () => {
+            say("");
+            const done = await api.exportGif({ seconds: 3, top: "", bottom: "" });
+            say(done ? "GIF saved." : "Could not save the loop. Check your clip.");
+          }}>
+            <Download />
+            <span>{api.busy === "export" ? Math.round(api.exportProgress * 100) + "%" : "Save a reaction GIF"}
+              <small>3 second loop · Free</small></span><ChevronRight />
+          </button>
+          {message && <small role="status">{message}</small>}
+          <button onClick={() => select("ltx")}>
+            <Clapperboard />
+            <span>
+              Improve a shot<small>Smooth or extend · From 1 credit</small>
+            </span>
+            <ChevronRight />
+          </button>
+          <button onClick={() => open(4)}>
+            <Scissors />
+            <span>Edit a loop<small>Captions, timing and export · Free</small></span>
+            <ChevronRight />
+          </button>
+          <button onClick={() => select("comfy")}>
+            <Waves />
+            <span>
+              ComfyUI workflows<small>{config.comfy ? "Smooth or upscale · From 1 credit" : "Explore Smooth and Upscale · Preview"}</small>
             </span>
             <ChevronRight />
           </button>

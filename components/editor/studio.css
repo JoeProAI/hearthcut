@@ -1200,3 +1200,16 @@
 body:has(.takes-room[open]) { overflow: hidden; }
 .takes-room .secondary-export { flex: 1; }
 .takes-room .creator aside > .save { flex: none; }
+@media (max-width: 900px) {
+  .studio .rightside:not([hidden]):has(.pane:not([hidden]) .debut),
+  .studio .pane:not([hidden]):has(.debut),
+  .studio .shots.first:has(.debut) { display: contents; }
+  .studio .first:has(.debut) > .lab-title { display: none; }
+  .studio .first .debut {
+    order: 1; margin: 0 10px 10px; padding: 13px; gap: 6px;
+    scroll-margin-top: 12px;
+  }
+  .studio .first .debut h3 { font-size: 33px; }
+  .studio .first .paths { order: 3; margin: 10px; }
+  .studio .first .launch-badge { order: 4; margin: 4px 10px; }
+}
