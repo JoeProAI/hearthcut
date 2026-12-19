@@ -83,7 +83,8 @@ export function ShotPanel({
     };
   }, []);
   function select(value: string) {
-    if (value === "ltx" || start) clear();
+    if (value === "ltx" || value === "comfy" || start) clear();
+    if (value === "comfy") choose("RIFE");
     modeSet(value);
     home(false);
     length(5);
@@ -117,6 +118,7 @@ export function ShotPanel({
       refill: false,
       hosted: false,
       shots: false,
+      comfy: false,
       watermark: null as boolean | null,
     }),
     [hosted, pro] = useState(false),
@@ -139,7 +141,8 @@ export function ShotPanel({
   const index = api.videoClips.findIndex((c) => c.id === api.selectedId),
     target = api.videoClips[index],
     next = api.videoClips[index + 1];
-  const local = mode === "ltx",
+  const comfy = mode === "comfy",
+    local = mode === "ltx" || comfy,
     image = mode === "image",
     spec = shotQuote(action, hd),
     finish = local && spec.finish;
@@ -168,7 +171,8 @@ export function ShotPanel({
       else if (!hosted && !hasKey) invalid = "Use an OpenRouter key starting with sk-or-.";
       else if (!hosted && selected.some((r) => r.kind !== "images") && !api.creditView)
         invalid = "Sign in to upload audio or video references.";
-    } else if (!target || !api.assetFor(target.assetId)?.url) invalid = "Select an imported shot.";
+    } else if (comfy && !config.comfy) invalid = "ComfyUI is in preview. GPU rendering is off.";
+    else if (!target || !api.assetFor(target.assetId)?.url) invalid = "Select an imported shot.";
     else if (action === "Bridge" && (!next || !api.assetFor(next.assetId)?.url))
       invalid = "Select a shot with another clip after it.";
     else if ((finish || action === "Retake") && duration > 5.001) invalid = "Split this beat to five seconds or less.";
@@ -176,7 +180,7 @@ export function ShotPanel({
     else if (!paid && api.creditView.starterCredits < spec.quote.credits)
       invalid = "Not enough starter credits. Choose paid credits or a smaller shot.";
     else if (paid && api.creditView.credits < spec.quote.credits) invalid = "Not enough paid credits.";
-    else if (!config.shots) invalid = "Spot launches await approval.";
+    else if (!comfy && !config.shots) invalid = "Spot launches await approval.";
   } catch (e) {
     invalid = (e as Error).message;
   }
@@ -228,6 +232,7 @@ export function ShotPanel({
         const stop = await watchStages(topic, say).catch(() => () => {});
         try {
           result = await post("shot", {
+            comfy,
             action,
             prompt,
             hd,
@@ -359,6 +364,13 @@ export function ShotPanel({
             </span>
             <ChevronRight />
           </button>
+          <button onClick={() => select("comfy")}>
+            <Waves />
+            <span>
+              ComfyUI workflows<small>{config.comfy ? "Smooth or upscale · From 1 credit" : "Explore Smooth and Upscale · Preview"}</small>
+            </span>
+            <ChevronRight />
+          </button>
           <button onClick={() => select("video")}>
             <Film />
             <span>
@@ -406,6 +418,7 @@ export function ShotPanel({
             }}
           >
             <option value="ltx">Edit shot · LTX 2.5</option>
+            <option value="comfy">ComfyUI workflows</option>
             <option value="video">Muse Video 2 · OpenRouter{config.hosted ? " / Pro" : ""}</option>
             <option value="image">Muse Image 2 · OpenRouter{config.hosted ? " / Pro" : ""}</option>
           </select>
@@ -414,6 +427,7 @@ export function ShotPanel({
           <>
             <div className="shot-actions">
               {shots.map((a, i) => {
+                if (comfy && a !== "RIFE" && a !== "SeedVR2") return null;
                 const Icon = [Repeat2, MoveRight, Blend, Waves, Maximize2, Zap][i];
                 return (
                   <button
@@ -431,7 +445,11 @@ export function ShotPanel({
               })}
             </div>
             <small>
-              {finish
+              {comfy
+                ? action === "RIFE"
+                  ? "Smooth motion · RIFE creates intermediate frames for 60 fps. Original audio stays in sync."
+                  : "Restore detail · SeedVR2 targets 1440p. Compare the result at 3× before keeping it."
+                : finish
                 ? (action === "RIFE" ? "RIFE 60 fps" : action === "SeedVR2" ? "SeedVR2 2×" : "FlashVSR") +
                   " · Compare details at 3×."
                 : action === "Retake"
@@ -440,6 +458,15 @@ export function ShotPanel({
                     ? "Continue from the final frame."
                     : "Join this shot to the next with a new beat."}
             </small>
+            {comfy && (
+              <details open>
+                <summary>Workflow · Up to 5 seconds</summary>
+                <small>Trim → {action === "RIFE" ? "RIFE 60 fps" : "SeedVR2 1440p"} → Check frames → Restore audio → MP4</small>
+                <a href="/benchmarks/originals/hearthcut_bench_60fps.mp4" target="_blank" rel="noreferrer">
+                  Watch combined upscale and smooth benchmark ↗
+                </a>
+              </details>
+            )}
           </>
         ) : (
           <>
@@ -664,10 +691,10 @@ export function ShotPanel({
           onClick={() => void run()}
         >
           <Clapperboard size={17} />
-          {local ? (finish ? "Run " + action : action + " shot") : image ? "Create keyframes" : "Generate video"}
+          {comfy && !config.comfy ? "GPU rendering off" : local ? (finish ? "Run " + action : action + " shot") : image ? "Create keyframes" : "Generate video"}
         </button>
       </fieldset>
-      {(message || (invalid && (api.creditView || !local))) && <small role="status">{message || invalid}</small>}
+      {(message || (invalid && (api.creditView || !local || comfy))) && <small role="status">{message || invalid}</small>}
       {urls.map((url, i) => (
         <div className="result" key={url}>
           {image && <Image unoptimized width={480} height={270} src={url} alt={"Keyframe " + (i + 1)} />}

@@ -1,5 +1,11 @@
 """Run one trimmed shot. Only server-issued object capabilities cross the boundary."""
 import json
+import math
+import os
+import re
+import signal
+import time
+from fractions import Fraction
 import subprocess
 import sys
 import urllib.request
@@ -47,12 +53,102 @@ def generate(job):
         "--offload", "none", "--prompt", job["prompt"], "--output-path", "pass.mp4")
 
 
+COMFY = "http://127.0.0.1:8188"
+
+
+def graph(action):
+    if action not in ("RIFE", "SeedVR2"):
+        raise ValueError("Unsupported ComfyUI action")
+    return {"prompt": {
+        "1": {"class_type": "StudioSource", "inputs": {"recipe": action}},
+        "2": {"class_type": "StudioFinish", "inputs": {"shot": ["1", 0]}},
+        "3": {"class_type": "StudioOutput", "inputs": {"video": ["2", 0]}},
+    }}
+
+
+def api(path, data=None):
+    body = json.dumps(data).encode() if data is not None else None
+    req = urllib.request.Request(COMFY + path, body, {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        return json.loads(resp.read(1024 * 1024))
+
+
+def wait_render(job, server):
+    payload = graph(job["action"])
+    deadline = time.monotonic() + 65
+    while True:
+        if server.poll() is not None or time.monotonic() >= deadline:
+            raise RuntimeError("ComfyUI startup failed")
+        try:
+            api("/system_stats")
+            break
+        except OSError:
+            time.sleep(.5)
+    progress(job, "Submitting ComfyUI workflow")
+    accepted = api("/prompt", payload)
+    pid = accepted.get("prompt_id")
+    if accepted.get("node_errors") or not isinstance(pid, str) or not re.fullmatch("[a-zA-Z0-9_-]{1,80}", pid):
+        raise RuntimeError("ComfyUI rejected the workflow")
+    progress(job, "Rendering " + job["action"] + " in ComfyUI")
+    deadline = time.monotonic() + (510 if job["action"] == "SeedVR2" else 80)
+    while time.monotonic() < deadline and server.poll() is None:
+        record = api("/history/" + pid).get(pid)
+        if record:
+            status = record.get("status", {})
+            if status.get("status_str") != "success" or status.get("completed") is not True:
+                raise RuntimeError("ComfyUI execution failed")
+            # The graph and worker share a private directory. Never follow a returned path.
+            if record.get("outputs", {}).get("3", {}).get("studio") != ["enhanced.mp4"]:
+                raise RuntimeError("ComfyUI returned an unexpected output")
+            return
+        time.sleep(1)
+    raise RuntimeError("ComfyUI stopped or timed out")
+
+
+def validate_render(job):
+    info = json.loads(subprocess.check_output([
+        "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+        "stream=width,height,avg_frame_rate,duration", "-of", "json", "enhanced.mp4"
+    ]))["streams"][0]
+    seconds = float(info["duration"])
+    if not math.isfinite(seconds) or abs(seconds - job["seconds"]) > .12:
+        raise RuntimeError("Incomplete render")
+    if job["action"] == "RIFE" and abs(Fraction(info["avg_frame_rate"]) - 60) > .1:
+        raise RuntimeError("Expected a 60 fps render")
+    if job["action"] == "SeedVR2" and max(info["width"], info["height"]) < 1440:
+        raise RuntimeError("Expected an upscaled render")
+
+
+def comfy_finish(job):
+    progress(job, "Starting private ComfyUI")
+    Path("enhanced.mp4").unlink(missing_ok=True)
+    server = subprocess.Popen(
+        ["/opt/comfy/.venv/bin/python", "main.py", "--listen", "127.0.0.1", "--port", "8188",
+         "--cpu", "--disable-auto-launch"],
+        cwd="/opt/comfy", env={**os.environ, "STUDIO_JOB_DIR": str(Path.cwd())}, start_new_session=True)
+    try:
+        wait_render(job, server)
+        progress(job, "Checking rendered frames")
+        validate_render(job)
+    finally:
+        try:
+            os.killpg(server.pid, signal.SIGTERM)
+            server.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            os.killpg(server.pid, signal.SIGKILL)
+            server.wait()
+        except ProcessLookupError:
+            server.wait()
+
+
 def finish(job):
     # Bound the finish pass to the measured 720p source envelope.
     ff("-ss", job["inputs"][0]["start"], "-i", "input0", "-t", job["seconds"],
        "-vf", "fps=30,scale='if(gt(iw,ih),1280,720)':'if(gt(iw,ih),720,1280)':force_original_aspect_ratio=decrease:force_divisible_by=2",
        "-c:v", "libx264", "-crf", 14, "-c:a", "aac", "trim.mp4")
-    if job["action"] == "SeedVR2":
+    if job.get("comfy"):
+        comfy_finish(job)
+    elif job["action"] == "SeedVR2":
         run("python3", "/opt/seed/inference_cli.py", "trim.mp4", "--resolution", 1440,
             "--max_resolution", 2560, "--batch_size", 33, "--model_dir", "/weights/seed",
             "--dit_model", "seedvr2_ema_3b_fp16.safetensors", "--output", "enhanced.mp4")

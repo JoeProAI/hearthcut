@@ -17,6 +17,7 @@ export interface LedgerEntry {
   id: string;
   at: string;
   watermark?: boolean;
+  computeStarted?: boolean;
   kind: "launch" | "refill" | "grant" | "spend" | "starter" | "refund";
   credits: number;
   packId?: PackId;
@@ -181,7 +182,7 @@ async function transact<T>(
     for (const entry of account.ledger.slice(before)) {
       if (entry.kind === "starter" && entry.jobId && crewIp)
         await reserveCrew(sql, workspace, crewIp, entry.jobId, -entry.credits);
-      if (entry.kind === "refund" && entry.jobId)
+      if (entry.kind === "refund" && entry.jobId && !entry.computeStarted)
         await sql`UPDATE studio_free_claims SET refunded=true WHERE job=${entry.jobId} AND workspace=${workspace}`;
       await sql`INSERT INTO studio_entries(id,workspace,session_id,entry) VALUES(${entry.id},${workspace},${entry.sessionId ?? null},${JSON.stringify(entry)}::text::jsonb)`;
     }
@@ -353,7 +354,7 @@ export function commitLiveJob(
   });
 }
 
-export function refundLiveJob(workspaceId: string, jobId: string): Promise<void> {
+export function refundLiveJob(workspaceId: string, jobId: string, computeStarted = false): Promise<void> {
   return transact(workspaceId, (data) => {
     const account = data.workspaces[workspaceId];
     if (!account) return;
@@ -370,7 +371,8 @@ export function refundLiveJob(workspaceId: string, jobId: string): Promise<void>
       kind: "refund",
       credits: Math.abs(spent.credits),
       jobId,
-      note: "Spot launch did not start. Credits returned.",
+      computeStarted,
+      note: computeStarted ? "No completed clip. Credits returned." : "Spot launch did not start. Credits returned.",
     });
   });
 }

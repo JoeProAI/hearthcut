@@ -1,3 +1,4 @@
+import { shotAvailability } from "@/lib/shot-config";
 import { ipKey } from "@/lib/crew";
 import { readFile } from "node:fs/promises";
 import { workspaceIdFrom } from "@/lib/workspace";
@@ -10,18 +11,17 @@ import { GPU_CLASSES } from "@/lib/models";
 export const maxDuration = 800;
 const fail = (error: string, status = 400) => Response.json({ error }, { status });
 export async function POST(r: Request) {
-  const { HEARTHCUT_GPU_IMAGE: image, DAYTONA_API_KEY, DAYTONA_WEIGHT_VOLUME_ID, ENABLE_STUDIO_SHOTS } = process.env;
-  if (
-    ENABLE_STUDIO_SHOTS !== "true" ||
-    !image ||
-    !DAYTONA_API_KEY ||
-    !DAYTONA_WEIGHT_VOLUME_ID ||
-    !process.env.DATABASE_URL
-  )
-    return fail("Studio spot launches are disabled.", 409);
+  const available = shotAvailability();
+  if (!available.shots && !available.comfy) return fail("Studio spot launches are disabled.", 409);
+  const body = await r.json().catch(() => null);
+  if (!body || typeof body !== "object") return fail("Invalid request.");
+  const { action, hd, seconds, prompt, sources, cap, topic, expected, comfy = false } = body;
+  if (typeof comfy !== "boolean" || (comfy && action !== "RIFE" && action !== "SeedVR2"))
+    return fail("Select Smooth or Upscale for ComfyUI.");
+  if (comfy ? !available.comfy : !available.shots) return fail("Selected worker is disabled.", 409);
+  const image = (comfy ? process.env.STUDIO_COMFY_IMAGE : process.env.HEARTHCUT_GPU_IMAGE)!;
   const w = await workspaceIdFrom(r);
   if ("error" in w) return fail(w.error, 401);
-  const { action, hd, seconds, prompt, sources, cap, topic, expected } = await r.json();
   if (
     !shots.includes(action) ||
     typeof hd !== "boolean" ||
@@ -51,7 +51,7 @@ export async function POST(r: Request) {
   if (spec.finish && Math.abs(sources[0].end - sources[0].start - seconds) > 0.001)
     return fail("Trim to five seconds or less.");
   const gpu = GPU_CLASSES.find((g) => g.id === "rtx-pro-6000")!;
-  const runtimeSec = Math.ceil(spec.seconds + 100),
+  const runtimeSec = Math.ceil(spec.seconds + (comfy ? 165 : 100)),
     costUsd = runtimeSec * gpu.usdPerSecond,
     creditCapUsd = resolveCreditCap(cap);
   if (costUsd > creditCapUsd) return fail("Over the spot cap.", 422);
@@ -81,6 +81,7 @@ export async function POST(r: Request) {
             : null;
         const jobJson = JSON.stringify({
           progress,
+          comfy,
           action,
           hd,
           seconds,
@@ -135,9 +136,10 @@ export async function POST(r: Request) {
       await client.close();
     }
   } catch {
-    if (!created) await refundLiveJob(w.id, id);
+    if (comfy && created && (await store.exists(output))) return Response.json({ urls: [await store.get(output)] });
+    if (!created || comfy) await refundLiveJob(w.id, id, created);
     return fail(
-      created ? "Shot interrupted. Check the spot run before retrying." : "No sandbox started. Credits returned.",
+      created && !comfy ? "Shot interrupted. Check the spot run before retrying." : "No completed shot. Credits returned.",
       502,
     );
   }

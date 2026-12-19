@@ -1,3 +1,4 @@
+import { shotAvailability } from "@/lib/shot-config";
 import { watermarkEnabled } from "@/lib/crew";
 import { auth, workspaceIdFrom } from "@/lib/workspace";
 import { cookies } from "next/headers";
@@ -12,7 +13,7 @@ export async function GET(r: Request) {
     enabled: !!auth(),
     signedIn: "id" in (await workspaceIdFrom(r)),
     hosted: process.env.ENABLE_HOSTED_MUSE === "true" && !!process.env.OPENROUTER_API_KEY && !!process.env.DATABASE_URL,
-    shots: process.env.ENABLE_STUDIO_SHOTS === "true",
+    ...shotAvailability(),
   });
 }
 export async function POST(r: Request) {
