@@ -7,8 +7,8 @@ import type { EditorController } from "./use-editor";
 
 const LENGTHS = [1, 2, 3, 4, 5, 6] as const;
 
-export function ExportPanel({ api }: { api: EditorController }) {
-  const [mode, setMode] = useState<"webm" | "gif">("gif");
+export function ExportPanel({ api, videoFirst = false }: { api: EditorController; videoFirst?: boolean }) {
+  const [mode, setMode] = useState<"webm" | "gif">(videoFirst ? "webm" : "gif");
   const [seconds, setSeconds] = useState<(typeof LENGTHS)[number]>(3);
   const [top, setTop] = useState("");
   const [bottom, setBottom] = useState("");
@@ -67,7 +67,7 @@ export function ExportPanel({ api }: { api: EditorController }) {
             disabled={api.busy !== null || !api.videoClips.length}
             onClick={() => void api.exportWebm(true)}
           >
-            Export MP4
+            Export MP4 · Free
           </button>
           <p className="export-note">Full program, captured in the browser. Stays on this machine.</p>
           <button
@@ -76,7 +76,7 @@ export function ExportPanel({ api }: { api: EditorController }) {
             onClick={() => void api.exportWebm()}
             disabled={api.videoClips.length === 0 || api.busy !== null}
           >
-            {exporting ? `EXPORT ${Math.round(api.exportProgress * 100)}%` : "Export WebM"}
+            {exporting ? `EXPORT ${Math.round(api.exportProgress * 100)}%` : "Export WebM · Free"}
           </button>
         </>
       ) : (

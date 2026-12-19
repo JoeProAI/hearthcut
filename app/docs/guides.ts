@@ -16,19 +16,19 @@ export const guides: Guide[] = [
     sections: [
       [
         "Choose your starting point",
-        "Have a video? Open Shot lab → Choose a clip. Pick 2 to 30 seconds of video up to 150 MB. For a first run, try a short MP4 with one clear action and a reaction.",
-        "Just exploring? Choose Try the sample reel. Pacific Drift opens with six previews. Hover on desktop or tap a card and press Play. The sample is for practice.",
-        "Starting from a prompt? Choose Generate a video or Create a keyframe. Studio shows the cost before submission. Generation is optional.",
+        "Have a video? Select Choose a video · Free. Pick 2 to 30 seconds of video up to 150 MB. For a first run, try a short MP4 with one clear action and a reaction.",
+        "Just exploring? Choose Try the sample. Pacific Drift opens with six previews. Hover on desktop or tap a card and press Play. The sample is for practice.",
+        "Starting from a prompt? Open the editor and select Generate a video or Create a keyframe. Studio shows the cost before submission. Generation is optional.",
       ],
       [
         "Choose a take",
         "Start with Cold open to see the strongest moment. Try Escalation to compare several moments in order. The yellow markers under Moment Finder point to suggested peaks.",
-        "Select a beat in Director. Use the start and end controls to include a little more setup or remove a pause. Undo restores the previous cut.",
+        "Select a beat below the preview. Use the start and end controls to include a little more setup or remove a pause. Undo restores the previous cut.",
       ],
       [
         "Save or keep editing",
-        "For a quick result, select Reply loop → Save preview GIF. Choose Poster for a PNG. Preview GIFs are silent.",
-        "For video with sound, use your own clip from Shot lab. Select Replace sample with cut or Append cut to timeline. Only timing and source audio transfer. Preview captions, zoom, crop and loop blending stay in Six Takes.",
+        "For a quick result, select Reply loop → Download GIF · Free. Choose Poster for a PNG. Preview GIFs are silent.",
+        "For video with sound, choose your own video on the start screen. Select Continue to video export. If you already have a project, Append to timeline and export adds the cut to the end of that project. Only timing and source audio transfer. Preview captions, zoom, crop and loop blending stay in Six Takes.",
         "Choose Export → Video → Export MP4. If your browser cannot encode MP4, choose Export WebM. Keep the tab active until the download completes.",
       ],
     ],
@@ -88,7 +88,7 @@ export const guides: Guide[] = [
       [
         "Save your choices",
         "Use Remember this take to save a favorite format, pace, shape, highlight color and supported direction on this device. The next clip uses those preferences.",
-        "Download style stores a portable JSON preset. Apply it in Personal Darkroom before adding another clip. It does not include footage or every manual change. EDL saves the selected cut list separately.",
+        "Download style stores a portable JSON preset. Apply it in Personal Darkroom before adding another clip. It does not include footage or every manual change. Choose Save cut list to download the edit decisions separately.",
       ],
     ],
   },

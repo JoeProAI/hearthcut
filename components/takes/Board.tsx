@@ -93,8 +93,9 @@ function Tile({
   }, [f, look, index, plan, active, offset]);
   return <canvas aria-label={plan.name + " preview"} ref={ref} />;
 }
-export default function Board({ initialFile, onExit, transferLabel, transfer }: {
+export default function Board({ initialFile, onExit, exitLabel = "Editor", transferLabel, transfer }: {
   initialFile?: File;
+  exitLabel?: string;
   onExit?: () => void;
   transferLabel?: string;
   transfer?: (file: File, beats: Plan["beats"]) => Promise<void>;
@@ -272,7 +273,7 @@ export default function Board({ initialFile, onExit, transferLabel, transfer }: 
       }}
     >
       <header>
-        {onExit ? <button onClick={onExit} aria-label="Return to editor"><X size={16} /> Editor</button> : <a className="brand" target="_blank" rel="noreferrer" href="https://dollargif.com">
+        {onExit ? <button onClick={onExit} aria-label={"Return to "+exitLabel.toLowerCase()}><X size={16} /> {exitLabel}</button> : <a className="brand" target="_blank" rel="noreferrer" href="https://dollargif.com">
           dollar<i>gif</i>
         </a>}
         {!onExit && <span>STUDIO</span>}
@@ -312,7 +313,7 @@ export default function Board({ initialFile, onExit, transferLabel, transfer }: 
           <section className="sheet">
             <div className="sheetheading">
               <div>
-                <small>01 / CONTACT SHEET</small>
+                <small>01 / PICK A CUT OR COVER</small>
                 <h1>Six takes</h1>
               </div>
               <div className="local">
@@ -323,6 +324,9 @@ export default function Board({ initialFile, onExit, transferLabel, transfer }: 
                 </i>
               </div>
             </div>
+            <p style={{color:"#c5c7d2",lineHeight:1.5,margin:"8px 0 16px"}}>
+              {transfer && sourceFile ? "Pick a cut for a silent GIF or continue to video export with your original audio. Pick Poster for a PNG." : "Pick a cut to download a silent GIF. Choose Poster to save a PNG. Both are free."}
+            </p>
             <div className="tiles">
               {plans.map((p, i) => {
                 const still =
@@ -421,7 +425,7 @@ export default function Board({ initialFile, onExit, transferLabel, transfer }: 
           </section>
           <aside ref={panel}>
             <div className="row">
-              <small>02 / DIRECTOR</small>
+              <small>02 / PREVIEW AND SAVE</small>
               <button
                 className="quiet"
                 disabled={!undo}
@@ -445,6 +449,35 @@ export default function Board({ initialFile, onExit, transferLabel, transfer }: 
                   {playing ? <Pause /> : <Play fill="currentColor" />}
                 </button>
               )}
+            </div>
+            {transfer && sourceFile && selected !== 5 && (
+              <>
+                <button className="save" disabled={!!loading} onClick={async () => {
+                  load("Opening timeline…");
+                  try { await transfer(sourceFile, plan.beats); }
+                  catch { say("Could not open the cut. Your preview is still here."); }
+                  finally { load(""); }
+                }}>{transferLabel} <ArrowUpRight size={16} /></button>
+                <small>Transfers timing and source audio only. Preview effects stay here.</small>
+              </>
+            )}
+            <div className="actions">
+              <button className={transfer && sourceFile && selected !== 5 ? "secondary-export" : "save"} disabled={!!loading} onClick={() => void exportTake()}>
+                <Download />
+                Download {selected === 5 ? "PNG" : "GIF"} · Free
+              </button>
+              <button
+                onClick={() =>
+                  save(
+                    new Blob([JSON.stringify({ version: 1, plan, look }, null, 2)], {
+                      type: "application/json",
+                    }),
+                    "edit.json",
+                  )
+                }
+              >
+                Save cut list
+              </button>
             </div>
             <div className="row info">
               <span>
@@ -562,35 +595,6 @@ export default function Board({ initialFile, onExit, transferLabel, transfer }: 
                 {hint}
               </div>
             )}
-            {transfer && sourceFile && selected !== 5 && (
-              <>
-                <button className="save" disabled={!!loading} onClick={async () => {
-                  load("Opening timeline…");
-                  try { await transfer(sourceFile, plan.beats); }
-                  catch { say("Could not open the cut. Your preview is still here."); }
-                  finally { load(""); }
-                }}>{transferLabel} <ArrowUpRight size={16} /></button>
-                <small>Transfers timing and source audio only. Preview effects stay here.</small>
-              </>
-            )}
-            <div className="actions">
-              <button className={transfer && sourceFile && selected !== 5 ? "secondary-export" : "save"} disabled={!!loading} onClick={() => void exportTake()}>
-                <Download />
-                Save {selected === 5 ? "PNG" : "preview GIF"}
-              </button>
-              <button
-                onClick={() =>
-                  save(
-                    new Blob([JSON.stringify({ version: 1, plan, look }, null, 2)], {
-                      type: "application/json",
-                    }),
-                    "edit.json",
-                  )
-                }
-              >
-                EDL
-              </button>
-            </div>
             <button className="preset" onClick={() => show(true)}>
               <Bookmark /> Remember this take
             </button>

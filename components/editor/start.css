@@ -1,0 +1,437 @@
+.welcome {
+  --ice: #a3e7ff;
+  --f: "Big Shoulders Variable", sans-serif;
+  --dim: #b9c4d9;
+  min-height: 100dvh;
+  background:
+    radial-gradient(ellipse at 75% 23%, #112046, transparent 51%), #060916;
+  color: #f4f7ff;
+  font:
+    500 16px/1.5 "Instrument Sans Variable",
+    sans-serif;
+}
+.welcome button,
+.welcome a {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  border: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-decoration: none;
+}
+.welcome :is(button, a):focus-visible {
+  outline: 3px solid #ffd383;
+  outline-offset: 3px;
+}
+.welcome header {
+  color: #0c1226;
+  background: linear-gradient(#fff, #e5ecfc);
+  position: relative;
+}
+.welcome header:after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  width: 100%;
+  height: 10px;
+  left: 0;
+  background: radial-gradient(circle, #fff 1px, #a2bcff 2px, transparent 4px) 0
+    0/20px 10px;
+}
+.welcome header > div,
+.welcome main {
+  margin: auto;
+  width: min(1160px, 91%);
+}
+.welcome header > div {
+  height: 69px;
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.welcome .start-brand {
+  margin-right: auto;
+  font: 900 34px/1 var(--f);
+  gap: 0;
+}
+.start-brand i {
+  color: #1729c8;
+  font-style: normal;
+}
+.start-brand span {
+  background: #0b1022;
+  color: white;
+  margin-left: 14px;
+  padding: 5px 7px;
+  border-radius: 3px;
+  letter-spacing: 0.15em;
+  font-size: 16px;
+}
+.welcome header button {
+  border: 1px solid #adb9d5;
+  border-radius: 7px;
+  padding: 8px 14px;
+}
+.welcome header :is(button, a):hover {
+  color: #152ac7;
+}
+.first-cut {
+  padding: clamp(40px, 6vh, 75px) 0 45px;
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1fr 1.14fr;
+  gap: 5%;
+}
+.welcome .eyebrow,
+.cost-options article > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ice);
+  font-size: 14px;
+  font-weight: 650;
+}
+.welcome .eyebrow svg {
+  background: var(--ice);
+  color: #052136;
+  border-radius: 50%;
+  padding: 2px;
+  stroke-width: 3;
+}
+.welcome h1,
+.welcome h2,
+.welcome h3,
+.welcome p {
+  margin: 0;
+}
+.welcome h1 {
+  font: 850 clamp(48px, 4.65vw, 66px) / 1.03 var(--f);
+  letter-spacing: -0.024em;
+  margin: 17px 0 14px;
+}
+.welcome h1 em {
+  white-space: nowrap;
+  color: var(--ice);
+  font-style: normal;
+}
+.welcome .invitation p {
+  font-size: clamp(17px, 1.5vw, 20px);
+  max-width: 445px;
+  color: #dae4f7;
+  line-height: 1.43;
+}
+.invitation ol {
+  display: grid;
+  padding: 0;
+  gap: 10px;
+  margin: 24px 0 26px;
+  list-style: none;
+}
+.invitation li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.invitation li b {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  font:
+    600 12px "IBM Plex Mono",
+    monospace;
+  background: #132442;
+  border: 1px solid #304367;
+  color: var(--ice);
+  border-radius: 50%;
+}
+.start-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.welcome .start-actions button {
+  justify-content: center;
+  padding: 13px 19px;
+  border-radius: 8px;
+  background: var(--ice);
+  color: #061127;
+  font-weight: 700;
+}
+.welcome .start-actions button + button {
+  color: #f0f4ff;
+  background: #151f39;
+  border: 1px solid #384768;
+}
+.welcome .start-actions button:hover {
+  filter: brightness(1.15);
+}
+.invitation small {
+  display: block;
+  margin-top: 11px;
+  color: var(--dim);
+  font-size: 13px;
+}
+.welcome .sample-film {
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+}
+.welcome .frame,
+.welcome .film-frames button {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 16/9;
+  border-radius: 14px;
+  width: 100%;
+  background: #0c1225;
+  border: 1px solid #475471;
+  text-align: left;
+}
+.welcome video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.welcome .frame:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(0deg, #030615ec, transparent 70%);
+}
+.frame-caption {
+  position: absolute;
+  bottom: 7%;
+  left: 5%;
+  z-index: 1;
+  font: 800 40px/1 var(--f);
+}
+.frame-caption span {
+  display: block;
+  margin-bottom: 9px;
+  font:
+    600 11px "IBM Plex Mono",
+    monospace;
+  letter-spacing: 0.1em;
+}
+.welcome .watch {
+  position: absolute;
+  bottom: 8%;
+  right: 5%;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  z-index: 1;
+  background: white;
+  color: #08132b;
+}
+.welcome .frame:hover .watch {
+  background: var(--ice);
+}
+.film-frames {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 9px;
+}
+.welcome .film-frames button {
+  border-radius: 6px;
+  opacity: 0.8;
+}
+.welcome .film-frames button:is(:hover, [aria-pressed="true"]) {
+  opacity: 1;
+  outline: 2px solid var(--ice);
+  outline-offset: 1px;
+}
+.film-frames span {
+  position: absolute;
+  left: 5px;
+  bottom: 5px;
+  background: #080e21d6;
+  font:
+    600 11px "IBM Plex Mono",
+    monospace;
+  padding: 2px 5px;
+  border-radius: 3px;
+}
+.costs {
+  border-top: 1px solid #26314a;
+  padding: 26px 0 50px;
+}
+.cost-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 18px;
+}
+.welcome h2 {
+  font: 800 36px/1.1 var(--f);
+}
+.cost-title a,
+.cost-options button,
+.cost-options article > span {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--ice);
+}
+.cost-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.cost-options article {
+  border: 1px solid #293551;
+  border-radius: 12px;
+  padding: 22px;
+  background: #0e1529;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.cost-options article:nth-child(2) > div {
+  color: #c8c3ff;
+}
+.cost-options article:last-child > div {
+  color: #ffd798;
+}
+.cost-options h3 {
+  font-size: 19px;
+  line-height: 1.27;
+  letter-spacing: -0.02em;
+  margin: 12px 0 7px;
+}
+.cost-options p {
+  font-size: 15px;
+  color: var(--dim);
+  margin-bottom: 15px;
+}
+.cost-options button,
+.cost-options article > span {
+  margin-top: auto;
+}
+.cost-options article > span {
+  color: var(--dim);
+  font-weight: 500;
+}
+.costs :is(button, a):hover {
+  text-decoration: underline;
+}
+@media (max-width: 1080px) {
+  .first-cut {
+    grid-template-columns: 1fr 1fr;
+    gap: 3%;
+  }
+  .welcome .start-actions button {
+    padding: 12px;
+    font-size: 14px;
+  }
+  .cost-options article {
+    padding: 16px;
+  }
+}
+@media (max-width: 880px) {
+  .first-cut {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 24px;
+    padding: 36px 0 25px;
+  }
+  .welcome main {
+    max-width: 600px;
+  }
+  .cost-options {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .welcome .invitation p {
+    max-width: 100%;
+  }
+  .welcome .film-frames {
+    display: none;
+  }
+  .welcome .frame {
+    aspect-ratio: 3/1;
+  }
+  .frame-caption {
+    font-size: 30px;
+    bottom: 14%;
+  }
+  .welcome .watch {
+    bottom: 18%;
+    width: 38px;
+    height: 38px;
+  }
+  .welcome header > div {
+    height: 58px;
+    gap: 14px;
+    font-size: 13px;
+  }
+  .welcome .start-brand {
+    font-size: 27px;
+  }
+  .start-brand span {
+    font-size: 12px;
+    margin-left: 7px;
+  }
+  .welcome header button {
+    padding: 7px 9px;
+  }
+  .welcome header svg {
+    display: none;
+  }
+  .welcome h1 {
+    font-size: clamp(42px, 12vw, 62px);
+    margin: 12px 0;
+  }
+  .invitation ol {
+    margin: 17px 0;
+    gap: 7px;
+  }
+  .invitation li {
+    font-size: 15px;
+  }
+  .welcome .start-actions button {
+    padding: 12px 10px;
+    flex: 1 0 auto;
+    gap: 6px;
+  }
+  .invitation small {
+    font-size: 12px;
+  }
+  .welcome h2 {
+    font-size: 30px;
+  }
+  .costs {
+    padding-top: 18px;
+  }
+  .cost-title {
+    margin-bottom: 12px;
+  }
+  .cost-options h3 {
+    margin-top: 6px;
+  }
+  .cost-options p {
+    margin-bottom: 9px;
+  }
+}
+@media (max-width: 380px) {
+  .welcome .start-actions svg,
+  .start-brand span {
+    display: none;
+  }
+  .welcome .start-actions button {
+    font-size: 13px;
+  }
+  .welcome header > div {
+    gap: 8px;
+  }
+}

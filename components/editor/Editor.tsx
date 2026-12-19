@@ -1,10 +1,11 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { StartHere } from "./StartHere";
+import { useEffect, useRef, useState } from "react";
 import { formatTimecode } from "@/lib/format";
 import type { AspectId } from "@/lib/types";
 import {
-  ArrowUpRight,
+  ArrowLeft,
   BookOpen,
   Clapperboard,
   FolderOpen,
@@ -51,6 +52,19 @@ const tabs = [
 ] as const;
 export function Editor() {
   const api = useEditor();
+  const [intro, setIntro] = useState(true);
+  const [destination, setDestination] = useState<"editor"|"key"|"video"|"ltx"|"export">("editor");
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.has("checkout") || params.get("editor") === "1") setIntro(false);
+  }, []);
+  function enter(mode: typeof destination) {
+    setIntro(false);
+    setDestination(mode);
+    window.scrollTo(0,0);
+    if (mode === "editor") { set(0); wide(false); }
+    else open(mode === "export" ? 4 : 0);
+  }
   const [panel, set] = useState(0),
     [focus, wide] = useState(false),
     [zoom, scale] = useState(1);
@@ -79,7 +93,9 @@ export function Editor() {
   };
   const duration = formatTimecode(api.programDuration).slice(3);
   return (
-    <div className={"studio" + (focus ? " focus" : "")}>
+    <>
+    {intro && <StartHere api={api} enter={enter}/>}
+    <div style={intro ? {display: "none"} : undefined} className={"studio" + (focus ? " focus" : "")}>
       <header className="sign">
         <div className="identity">
           <a
@@ -91,9 +107,11 @@ export function Editor() {
           >
             dollar<i>gif</i>
           </a>
-          <a className="door" href="https://dollargif.com" target="_blank" rel="noreferrer">
-            DollarGIF Darkroom <ArrowUpRight size={14} />
-          </a>
+          <button aria-label="Start" disabled={!!api.busy} onClick={() => {
+            if (api.playing) api.togglePlay();
+            setIntro(true);
+            window.scrollTo(0,0);
+          }}><ArrowLeft size={14}/> Start</button>
         </div>
         <div className="flaps">
           <small>HearthCut / Edit bay</small>
@@ -217,7 +235,9 @@ export function Editor() {
         </div>
         <aside className="rightside" ref={side} hidden={focus}>
           <div className="pane" hidden={panel !== 0}>
-            <ShotPanel api={api} open={open} active={panel === 0} />
+            <ShotPanel key={destination} api={api} open={open} active={!intro && panel === 0}
+              personalKey={destination === "key"}
+              initialMode={destination === "key" ? "video" : destination === "ltx" || destination === "video" ? destination : undefined} />
           </div>
           <div className="pane" hidden={panel !== 1}>
             <MediaBin api={api} />
@@ -241,7 +261,7 @@ export function Editor() {
           </div>
           <div className="pane" hidden={panel !== 4}>
             <h2>Export</h2>
-            <ExportPanel api={api} />
+            <ExportPanel key={destination} api={api} videoFirst={destination === "export"} />
           </div>
         </aside>
       </main>
@@ -296,5 +316,6 @@ export function Editor() {
       <CreditsDrawer api={api} />
       <div ref={api.sinkRef} className="media-sink" />
     </div>
+    </>
   );
 }

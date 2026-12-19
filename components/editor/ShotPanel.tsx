@@ -45,13 +45,17 @@ export function ShotPanel({
   api,
   open,
   active,
+  initialMode,
+  personalKey = false,
 }: {
+  personalKey?: boolean;
+  initialMode?: "video" | "ltx";
   active: boolean;
   api: EditorController;
   open: (panel: number) => void;
 }) {
   const [meta, setMeta] = useState(true);
-  const [start, home] = useState(true),
+  const [start, home] = useState(!initialMode),
     [hasKey, present] = useState(false);
   const secret = useRef<HTMLInputElement>(null),
     pending = useRef<AbortController | null>(null),
@@ -117,7 +121,7 @@ export function ShotPanel({
     }
   }
 
-  const [mode, modeSet] = useState("ltx"),
+  const [mode, modeSet] = useState<string>(initialMode ?? "ltx"),
     [action, choose] = useState<Shot>("Retake"),
     [prompt, describe] = useState(""),
     [hd, quality] = useState(false),
@@ -133,7 +137,7 @@ export function ShotPanel({
       comfy: false,
       watermark: null as boolean | null,
     }),
-    [hosted, pro] = useState(true),
+    [hosted, pro] = useState(!personalKey),
     [refs, attach] = useState<Ref[]>([]),
     [count, quantity] = useState(1),
     [ratio, shape] = useState("16:9"),
