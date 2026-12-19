@@ -13,6 +13,7 @@ export function Compare({ api }: { api: EditorController }) {
     b = pair && api.assetFor(pair.after)?.url;
   const offset = pair?.before.inPoint || 0;
   time.current = clip ? Math.max(0, Math.min(clip.end - clip.start - 0.001, api.time - clip.start)) + clip.inPoint : 0;
+  const visible = !!clip && api.time >= clip.start && api.time <= clip.end;
   const seam = useRef(0.5);
   seam.current = wipe / 100;
   useEffect(() => {
@@ -87,8 +88,8 @@ export function Compare({ api }: { api: EditorController }) {
         v.load();
       });
     };
-  }, [a, b, offset]);
-  if (!clip || !a || !b || api.time < clip.start || api.time > clip.end) return null;
+  }, [a, b, offset, visible]);
+  if (!visible || !a || !b) return null;
   return (
     <div className="comparison">
       <canvas

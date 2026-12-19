@@ -37,7 +37,7 @@ export function ExportPanel({ api }: { api: EditorController }) {
   return (
     <section className="slate export-bay" data-testid="export-panel">
       <header className="panel-title">
-        <span>EXPORT</span>
+        <span>Browser export</span>
         <span>FREE</span>
       </header>
       <div className="tabbar" role="tablist" aria-label="Export kind">
@@ -48,7 +48,7 @@ export function ExportPanel({ api }: { api: EditorController }) {
           className={`tab ${mode === "webm" ? "is-on" : ""}`}
           onClick={() => setMode("webm")}
         >
-          WEBM
+          Video
         </button>
         <button
           type="button"
@@ -57,7 +57,7 @@ export function ExportPanel({ api }: { api: EditorController }) {
           className={`tab ${mode === "gif" ? "is-on" : ""}`}
           onClick={() => setMode("gif")}
         >
-          REACTION GIF
+          Reaction GIF
         </button>
       </div>
       {mode === "webm" ? (
@@ -67,7 +67,7 @@ export function ExportPanel({ api }: { api: EditorController }) {
             disabled={api.busy !== null || !api.videoClips.length}
             onClick={() => void api.exportWebm(true)}
           >
-            Export MP4 · WebCodecs
+            Export MP4
           </button>
           <p className="export-note">Full program, captured in the browser. Stays on this machine.</p>
           <button
@@ -76,7 +76,7 @@ export function ExportPanel({ api }: { api: EditorController }) {
             onClick={() => void api.exportWebm()}
             disabled={api.videoClips.length === 0 || api.busy !== null}
           >
-            {exporting ? `EXPORT ${Math.round(api.exportProgress * 100)}%` : "EXPORT WEBM"}
+            {exporting ? `EXPORT ${Math.round(api.exportProgress * 100)}%` : "Export WebM"}
           </button>
         </>
       ) : (
@@ -114,7 +114,7 @@ export function ExportPanel({ api }: { api: EditorController }) {
             onClick={() => void runGif()}
             disabled={api.videoClips.length === 0 || api.busy !== null}
           >
-            {exporting ? `GIF ${Math.round(api.exportProgress * 100)}%` : "EXPORT LOOP"}
+            {exporting ? `GIF ${Math.round(api.exportProgress * 100)}%` : "Download GIF"}
           </button>
           <p className="export-note">
             Starts at the playhead. If the tail is shorter than the length, the slice slides back. 12 fps, looping.

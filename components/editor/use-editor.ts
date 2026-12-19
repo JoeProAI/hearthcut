@@ -88,7 +88,7 @@ function clipAt(clips: ReturnType<typeof layoutTrack>, time: number) {
 
 function previewScale(aspect: AspectId): number {
   if (aspect === "9:16") return 0.4;
-  return 0.5;
+  return 2 / 3;
 }
 
 export function useEditor() {
@@ -136,6 +136,8 @@ export function useEditor() {
   const activeVideo = useRef<HTMLVideoElement | null>(null);
   const scratch = useRef<HTMLCanvasElement | null>(null);
   const audioCtx = useRef<AudioContext | null>(null);
+  const [muted, setMuted] = useState(false);
+  const master = useRef<GainNode | null>(null);
   const analyser = useRef<AnalyserNode | null>(null);
   const audioNodes = useRef<AudioBufferSourceNode[]>([]);
   const exportingRef = useRef(false);
@@ -217,7 +219,9 @@ export function useEditor() {
       const context = new AudioContext();
       const node = context.createAnalyser();
       node.fftSize = 256;
-      node.connect(context.destination);
+      master.current = context.createGain();
+      master.current.gain.value = muted ? 0 : 1;
+      node.connect(master.current).connect(context.destination);
       audioCtx.current = context;
       analyser.current = node;
     }
@@ -471,48 +475,60 @@ export function useEditor() {
     return assets.find((asset) => asset.id === id);
   }
 
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    void loadDemo();
+    // Start the example once per editor, never on subsequent timeline changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const [demo, setDemo] = useState(true);
+  function clearProject() {
+    pause();
+    publishTime(0);
+    for (const asset of assets) if (asset.url?.startsWith("blob:")) URL.revokeObjectURL(asset.url);
+    videos.current.forEach((v) => v.remove());
+    videos.current.clear();
+    buffers.current.clear();
+    setVideoClips([]);
+    setAudioClips([]);
+    setAssets([]);
+    setSelectedId(null);
+    setComparison(null);
+    setCaptionText("");
+    setProjectName("Untitled Reel");
+    setDemo(false);
+    setStatus("Ready to import");
+  }
   async function loadDemo() {
-    if (busy) return;
+    if (busy || (assets.length && !window.confirm("Replace this project with the Pacific Drift example?"))) return;
     setBusy("demo");
-    setStatus("CUTTING THE DEMO REEL");
+    setStatus("Loading Pacific Drift");
     try {
-      const duration = 8;
-      const bed = await synthesizeBeatBed(duration, 100);
-      const peaks = waveformPeaks(bed.buffer.getChannelData(0), 96);
+      const duration = 12;
+      const bed = await synthesizeBeatBed(duration, 80);
+      const peaks = waveformPeaks(bed.buffer.getChannelData(0), 640);
       const audioId = createId("asset");
-      buffers.current.set(audioId, bed.buffer);
       const pictures: Asset[] = [
-        {
-          id: createId("asset"),
-          name: "Phosphor Bars",
-          kind: "video",
-          duration: 2.6,
-          width: 1080,
-          height: 1920,
-          recipe: "phosphor-bars",
-        },
-        {
-          id: createId("asset"),
-          name: "Volt Lattice",
-          kind: "video",
-          duration: 2.7,
-          width: 1080,
-          height: 1920,
-          recipe: "volt-lattice",
-        },
-        {
-          id: createId("asset"),
-          name: "Tape Sweep",
-          kind: "video",
-          duration: 2.7,
-          width: 1080,
-          height: 1920,
-          recipe: "tape-sweep",
-        },
-      ];
+        ["Cape light", "8150552"],
+        ["First steps", "8677886"],
+        ["Whitewater", "4440999"],
+        ["Afterglow", "4873241"],
+      ].map(([name, id]) => ({
+        id: createId("asset"),
+        name: name + ".webm",
+        kind: "video",
+        duration: 3,
+        width: 1280,
+        height: 720,
+        url: "/reel/" + id + ".webm",
+      }));
+      setDemo(true);
+      setComparison(null);
       const audioAsset: Asset = {
         id: audioId,
-        name: "Kick Bed",
+        name: "Undertow",
         kind: "audio",
         duration: bed.buffer.duration,
         width: 0,
@@ -523,7 +539,7 @@ export function useEditor() {
         assetId: asset.id,
         inPoint: 0,
         outPoint: asset.kind === "audio" ? duration : asset.duration,
-        grade: { contrast: 1.04, saturation: 1.08, sharpen: 0.12 },
+        grade: { contrast: 1, saturation: 1, sharpen: 0 },
         volume: asset.kind === "audio" ? 0.9 : 1,
       });
       pause();
@@ -536,11 +552,12 @@ export function useEditor() {
       buffers.current.clear();
       buffers.current.set(audioId, bed.buffer);
       setAssets([...pictures, audioAsset]);
-      setVideoClips(pictures.map(makeClip));
+      const clips = pictures.map(makeClip);
+      setVideoClips(clips);
       setAudioClips([makeClip(audioAsset)]);
       setBeatsByAsset((current) => ({ ...current, [audioId]: bed.beats }));
       setPeaksByAsset((current) => ({ ...current, [audioId]: peaks }));
-      setAspectState("1:1");
+      setAspectState("16:9");
       setFps(30);
       setStages(
         STAGES.map((stage) => ({
@@ -548,13 +565,13 @@ export function useEditor() {
           enabled: ["square-frame", "loudnorm-mix", "beat-sync"].includes(stage.id),
         })),
       );
-      setCaptionText("HEARTHCUT");
-      setGuides(true);
+      setCaptionText("");
+      setGuides(false);
       setCoverFrame(true);
       setContactSheet(false);
-      setSelectedId(null);
-      setProjectName("Demo Reel");
-      setStatus("DEMO REEL PARKED · SPACE TO ROLL");
+      setSelectedId(clips[0].id);
+      setProjectName("Pacific Drift");
+      setStatus("Sample reel · 4 shots");
     } catch (error) {
       setStatus(error instanceof Error ? error.message.toUpperCase() : "DEMO REEL FAILED");
     } finally {
@@ -565,6 +582,7 @@ export function useEditor() {
   const [comparison, setComparison] = useState<{ before: Clip; after: string; id: string } | null>(null);
   async function addFiles(list: FileList | File[], take?: { target: Clip; insert: boolean; compare: boolean }) {
     let added: Clip | undefined;
+    setDemo(false);
     const files = [...list];
     for (const file of files) {
       const audio = file.type.startsWith("audio") || /\.(mp3|wav|m4a|aac|ogg|flac)$/i.test(file.name);
@@ -997,7 +1015,7 @@ export function useEditor() {
   function toggleStage(id: StageId) {
     const turningOn = !stages.find((stage) => stage.id === id)?.enabled;
     setStages((current) => current.map((stage) => (stage.id === id ? { ...stage, enabled: !stage.enabled } : stage)));
-    if (id === "square-frame" && turningOn) setAspectState("1:1");
+    if (id === "square-frame" && turningOn) setAspectState("16:9");
     if (id === "rife" && turningOn) setFps(60);
   }
 
@@ -1298,9 +1316,11 @@ export function useEditor() {
     programDuration,
     selection,
     assetFor,
+    demo,
+    clearProject,
     loadDemo,
     addFiles,
-    async loadBenchmark(name: string) {
+    async loadBenchmark(name: "720p" | "1080p" | "combined") {
       const root = process.env.NEXT_PUBLIC_BENCHMARK_ORIGIN;
       if (!root || busy) return;
       setBusy("demo");
@@ -1308,12 +1328,17 @@ export function useEditor() {
         const download = async (file: string) => {
           const r = await fetch(root + "/" + file + ".mp4");
           if (!r.ok) throw Error("Missing clip");
-          return new File([await r.blob()], file + ".mp4", { type: "video/mp4" });
+          return new File([await r.blob()], file.split("/").pop() + ".mp4", { type: "video/mp4" });
         };
-        const pair = ["rife", "seed"].includes(name);
+        const pair = name === "combined";
         const first = await addFiles([await download(pair ? "source" : name)]);
+        if (first && !pair) {
+          pause();
+          setComparison(null);
+          publishTime(videoDuration);
+        }
         if (first && pair) {
-          const after = await download(name);
+          const after = await download("originals/hearthcut_bench_60fps");
           await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
           await addFiles([after], { target: first, insert: false, compare: true });
         }
@@ -1343,6 +1368,11 @@ export function useEditor() {
       setVideoClips((current) => current.map((c) => (c.id === comparison.id ? comparison.before : c)));
       setSelectedId(comparison.before.id);
       setComparison(null);
+    },
+    muted,
+    toggleMute() {
+      if (master.current) master.current.gain.value = muted ? 1 : 0;
+      setMuted(!muted);
     },
     togglePlay,
     seek,

@@ -6,8 +6,7 @@ import { GPU_CLASSES, STAGES } from "@/lib/models";
 import { TEMPLATES } from "@/lib/templates";
 import { Copy, Download } from "lucide-react";
 import { useState } from "react";
-import { ShotPanel } from "./ShotPanel";
-import { ExportPanel } from "./ExportPanel";
+
 import { ModelPicker } from "./ModelPicker";
 import type { EditorController } from "./use-editor";
 
@@ -17,7 +16,7 @@ const TABS = [
   ["manifest", "DAYTONA"],
 ] as const;
 
-export function Inspector({ api }: { api: EditorController }) {
+export function Inspector({ api, adjust }: { api: EditorController; adjust: boolean }) {
   const [tab, setTab] = useState<(typeof TABS)[number][0]>("script");
   const [copied, setCopied] = useState("");
   const selected = api.selection;
@@ -61,222 +60,237 @@ export function Inspector({ api }: { api: EditorController }) {
 
   return (
     <aside className="inspector" aria-label="Grade and GPU meter">
-      <ShotPanel api={api} />
-      <ExportPanel api={api} />
-      <section className="meter" data-testid="gpu-meter">
-        <header className="panel-title">
-          <span>DAYTONA SPOT METER</span>
-          <span className="meter-tools">
-            <button
-              type="button"
-              className={`owner-toggle ${api.ownerOpen ? "is-on" : ""}`}
-              onClick={() => api.setOwnerOpen(!api.ownerOpen)}
-            >
-              OWNER
-            </button>
-            <span className={`registry registry-${api.registry}`}>
-              {api.registry === "live" ? "REGISTRY LIVE" : api.registry === "offline" ? "REGISTRY LOCAL" : "REGISTRY"}
-            </span>
-          </span>
-        </header>
-        {api.ownerOpen ? <OwnerMath api={api} /> : null}
-        <p className="meter-cost" data-testid="cost-readout">
-          {formatUsdRange(api.estimate.costUsdLow, api.estimate.costUsd)}
-        </p>
-        <p className="meter-sub">
-          {formatHms(api.estimate.runtimeSec)} · {api.estimate.peakVramGb} GB RESIDENT · CAP {formatUsd(api.activeCap)}
-        </p>
-        <div className="gpu-plates">
-          {GPU_CLASSES.map((gpu) => (
-            <div key={gpu.id} className={`gpu-plate ${api.estimate.gpuId === gpu.id ? "is-active" : ""}`}>
-              <strong>{gpu.label}</strong>
-              <span>{gpu.vramGb} GB</span>
-              <em>{formatHourlyRange(gpu.usdPerHourLow, gpu.usdPerHourHigh)}</em>
+      {!adjust && (
+        <>
+          <section className="meter" data-testid="gpu-meter">
+            <header className="panel-title">
+              <span>DAYTONA SPOT METER</span>
+              <span className="meter-tools">
+                <button
+                  type="button"
+                  className={`owner-toggle ${api.ownerOpen ? "is-on" : ""}`}
+                  onClick={() => api.setOwnerOpen(!api.ownerOpen)}
+                >
+                  OWNER
+                </button>
+                <span className={`registry registry-${api.registry}`}>
+                  {api.registry === "live"
+                    ? "REGISTRY LIVE"
+                    : api.registry === "offline"
+                      ? "REGISTRY LOCAL"
+                      : "REGISTRY"}
+                </span>
+              </span>
+            </header>
+            {api.ownerOpen ? <OwnerMath api={api} /> : null}
+            <p className="meter-cost" data-testid="cost-readout">
+              {formatUsdRange(api.estimate.costUsdLow, api.estimate.costUsd)}
+            </p>
+            <p className="meter-sub">
+              {formatHms(api.estimate.runtimeSec)} · {api.estimate.peakVramGb} GB RESIDENT · CAP{" "}
+              {formatUsd(api.activeCap)}
+            </p>
+            <div className="gpu-plates">
+              {GPU_CLASSES.map((gpu) => (
+                <div key={gpu.id} className={`gpu-plate ${api.estimate.gpuId === gpu.id ? "is-active" : ""}`}>
+                  <strong>{gpu.label}</strong>
+                  <span>{gpu.vramGb} GB</span>
+                  <em>{formatHourlyRange(gpu.usdPerHourLow, gpu.usdPerHourHigh)}</em>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-        {api.estimate.blockers.length > 0 ? (
-          <ul className="blockers">
-            {api.estimate.blockers.map((blocker) => (
-              <li key={blocker.code}>{blocker.message}</li>
-            ))}
-          </ul>
-        ) : (
-          <p className="meter-ok">Estimate sits inside the spot window and the credit cap.</p>
-        )}
-        <label className="field">
-          <span>CREDIT CAP USD</span>
-          <input
-            type="number"
-            min={0.01}
-            max={api.creditCapUsd}
-            step={0.25}
-            value={api.activeCap}
-            onChange={(event) => {
-              const next = Number(event.target.value);
-              if (!Number.isFinite(next)) return;
-              api.setCapOverride(Math.min(api.creditCapUsd, Math.max(0.01, next)));
-            }}
-          />
-        </label>
-        <p className="bin-note">
-          {api.daytonaConfigured
-            ? "Live spot key is present on the server."
-            : "No DAYTONA_API_KEY. Dry run stays at $0."}
-        </p>
-      </section>
-
-      <ModelPicker api={api} />
-
-      <section>
-        <header className="panel-title">
-          <span>TEMPLATES</span>
-        </header>
-        <div className="template-list">
-          {TEMPLATES.map((template) => (
-            <button
-              key={template.id}
-              type="button"
-              className="template"
-              onClick={() => api.applyTemplate(template.id)}
-              disabled={api.videoClips.length === 0}
-            >
-              <strong>{template.name}</strong>
-              <span>{template.summary}</span>
-            </button>
-          ))}
-        </div>
-      </section>
-
-      <section>
-        <header className="panel-title">
-          <span>SELECTED CUT</span>
-        </header>
-        {selected ? (
-          <div className="grade">
-            <p className="clip-id">{selected.clip.id}</p>
-            <div className="nudge-row">
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => api.nudge(-1)}
-                disabled={api.videoClips.length + api.audioClips.length < 2}
-              >
-                NUDGE EARLIER
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => api.nudge(1)}
-                disabled={api.videoClips.length + api.audioClips.length < 2}
-              >
-                NUDGE LATER
-              </button>
-            </div>
-            {selected.track === "video" ? (
-              <>
-                <Slider
-                  label="CONTRAST"
-                  min={0.5}
-                  max={2}
-                  step={0.01}
-                  value={selected.clip.grade.contrast}
-                  onChange={(value) => api.setGrade({ contrast: value })}
-                />
-                <Slider
-                  label="SATURATION"
-                  min={0}
-                  max={2}
-                  step={0.01}
-                  value={selected.clip.grade.saturation}
-                  onChange={(value) => api.setGrade({ saturation: value })}
-                />
-                <Slider
-                  label="SHARPEN"
-                  min={0}
-                  max={1}
-                  step={0.01}
-                  value={selected.clip.grade.sharpen}
-                  onChange={(value) => api.setGrade({ sharpen: value })}
-                />
-              </>
+            {api.estimate.blockers.length > 0 ? (
+              <ul className="blockers">
+                {api.estimate.blockers.map((blocker) => (
+                  <li key={blocker.code}>{blocker.message}</li>
+                ))}
+              </ul>
             ) : (
-              <Slider
-                label="VOLUME"
-                min={0}
-                max={1.5}
-                step={0.01}
-                value={selected.clip.volume}
-                onChange={(value) => api.setVolume(value)}
-              />
+              <p className="meter-ok">Estimate sits inside the spot window and the credit cap.</p>
             )}
-          </div>
-        ) : (
-          <p className="bin-empty">Select a picture or audio block to grade it.</p>
-        )}
-        <label className="field">
-          <span>CAPTION</span>
-          <input value={api.captionText} maxLength={120} onChange={(event) => api.setCaptionText(event.target.value)} />
-        </label>
-        <div className="check-row">
-          <Check label="SAFE GUIDES" checked={api.guides} onChange={api.setGuides} />
-          <Check label="CONTACT SHEET" checked={api.contactSheet} onChange={api.setContactSheet} />
-          <Check label="COVER FRAME" checked={api.coverFrame} onChange={api.setCoverFrame} />
-        </div>
-      </section>
+            <label className="field">
+              <span>CREDIT CAP USD</span>
+              <input
+                type="number"
+                min={0.01}
+                max={api.creditCapUsd}
+                step={0.25}
+                value={api.activeCap}
+                onChange={(event) => {
+                  const next = Number(event.target.value);
+                  if (!Number.isFinite(next)) return;
+                  api.setCapOverride(Math.min(api.creditCapUsd, Math.max(0.01, next)));
+                }}
+              />
+            </label>
+            <p className="bin-note">
+              {api.daytonaConfigured
+                ? "Live spot key is present on the server."
+                : "No DAYTONA_API_KEY. Dry run stays at $0."}
+            </p>
+          </section>
 
-      <section className="slate">
-        <header className="panel-title">
-          <span>JOB SLATE</span>
-          <span>{api.job ? api.job.status.toUpperCase() : "EMPTY"}</span>
-        </header>
-        <div className="tabbar" role="tablist">
-          {TABS.map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={tab === id}
-              className={`tab ${tab === id ? "is-on" : ""}`}
-              onClick={() => setTab(id)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        {api.job ? (
-          <>
-            <div className="slate-actions">
-              <button type="button" className="btn btn-ghost" onClick={() => void copyText()}>
-                <Copy size={15} strokeWidth={1.75} />
-                {copied === tab ? "COPIED" : "COPY"}
-              </button>
-              <button type="button" className="btn btn-ghost" onClick={downloadText}>
-                <Download size={15} strokeWidth={1.75} />
-                DOWNLOAD
-              </button>
+          <ModelPicker api={api} />
+        </>
+      )}
+      {adjust && (
+        <>
+          <section>
+            <header className="panel-title">
+              <span>TEMPLATES</span>
+            </header>
+            <div className="template-list">
+              {TEMPLATES.map((template) => (
+                <button
+                  key={template.id}
+                  type="button"
+                  className="template"
+                  onClick={() => api.applyTemplate(template.id)}
+                  disabled={api.videoClips.length === 0}
+                >
+                  <strong>{template.name}</strong>
+                  <span>{template.summary}</span>
+                </button>
+              ))}
             </div>
-            <pre className="code-well" data-testid="job-script">
-              {text}
-            </pre>
-            {api.job.error || api.jobError ? (
-              <p className="banner banner-error">{api.job.error || api.jobError}</p>
-            ) : null}
-          </>
-        ) : (
-          <p className="bin-empty">
-            Dry run writes the filtergraph, the Comfy prompt, and the sandbox manifest. Nothing is billed.
+          </section>
+
+          <section>
+            <header className="panel-title">
+              <span>SELECTED CUT</span>
+            </header>
+            {selected ? (
+              <div className="grade">
+                <p className="clip-id">{selected.clip.id}</p>
+                <div className="nudge-row">
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => api.nudge(-1)}
+                    disabled={api.videoClips.length + api.audioClips.length < 2}
+                  >
+                    NUDGE EARLIER
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => api.nudge(1)}
+                    disabled={api.videoClips.length + api.audioClips.length < 2}
+                  >
+                    NUDGE LATER
+                  </button>
+                </div>
+                {selected.track === "video" ? (
+                  <>
+                    <Slider
+                      label="CONTRAST"
+                      min={0.5}
+                      max={2}
+                      step={0.01}
+                      value={selected.clip.grade.contrast}
+                      onChange={(value) => api.setGrade({ contrast: value })}
+                    />
+                    <Slider
+                      label="SATURATION"
+                      min={0}
+                      max={2}
+                      step={0.01}
+                      value={selected.clip.grade.saturation}
+                      onChange={(value) => api.setGrade({ saturation: value })}
+                    />
+                    <Slider
+                      label="SHARPEN"
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      value={selected.clip.grade.sharpen}
+                      onChange={(value) => api.setGrade({ sharpen: value })}
+                    />
+                  </>
+                ) : (
+                  <Slider
+                    label="VOLUME"
+                    min={0}
+                    max={1.5}
+                    step={0.01}
+                    value={selected.clip.volume}
+                    onChange={(value) => api.setVolume(value)}
+                  />
+                )}
+              </div>
+            ) : (
+              <p className="bin-empty">Select a picture or audio block to grade it.</p>
+            )}
+            <label className="field">
+              <span>CAPTION</span>
+              <input
+                value={api.captionText}
+                maxLength={120}
+                onChange={(event) => api.setCaptionText(event.target.value)}
+              />
+            </label>
+            <div className="check-row">
+              <Check label="SAFE GUIDES" checked={api.guides} onChange={api.setGuides} />
+              <Check label="CONTACT SHEET" checked={api.contactSheet} onChange={api.setContactSheet} />
+              <Check label="COVER FRAME" checked={api.coverFrame} onChange={api.setCoverFrame} />
+            </div>
+          </section>
+        </>
+      )}
+      {!adjust && (
+        <section className="slate">
+          <header className="panel-title">
+            <span>JOB SLATE</span>
+            <span>{api.job ? api.job.status.toUpperCase() : "EMPTY"}</span>
+          </header>
+          <div className="tabbar" role="tablist">
+            {TABS.map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={tab === id}
+                className={`tab ${tab === id ? "is-on" : ""}`}
+                onClick={() => setTab(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {api.job ? (
+            <>
+              <div className="slate-actions">
+                <button type="button" className="btn btn-ghost" onClick={() => void copyText()}>
+                  <Copy size={15} strokeWidth={1.75} />
+                  {copied === tab ? "COPIED" : "COPY"}
+                </button>
+                <button type="button" className="btn btn-ghost" onClick={downloadText}>
+                  <Download size={15} strokeWidth={1.75} />
+                  DOWNLOAD
+                </button>
+              </div>
+              <pre className="code-well" data-testid="job-script">
+                {text}
+              </pre>
+              {api.job.error || api.jobError ? (
+                <p className="banner banner-error">{api.job.error || api.jobError}</p>
+              ) : null}
+            </>
+          ) : (
+            <p className="bin-empty">
+              Dry run writes the filtergraph, the Comfy prompt, and the sandbox manifest. Nothing is billed.
+            </p>
+          )}
+          <p className="bin-note">
+            Enabled stages:{" "}
+            {api.stages
+              .filter((stage) => stage.enabled)
+              .map((stage) => STAGES.find((item) => item.id === stage.id)?.chip)
+              .filter(Boolean)
+              .join(" · ") || "none"}
           </p>
-        )}
-        <p className="bin-note">
-          Enabled stages:{" "}
-          {api.stages
-            .filter((stage) => stage.enabled)
-            .map((stage) => STAGES.find((item) => item.id === stage.id)?.chip)
-            .filter(Boolean)
-            .join(" · ") || "none"}
-        </p>
-      </section>
+        </section>
+      )}
     </aside>
   );
 }

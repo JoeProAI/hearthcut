@@ -1,7 +1,7 @@
 "use client";
 
 import { Compare } from "./Compare";
-import { formatTimecode } from "@/lib/format";
+import { Scan, Columns2 } from "lucide-react";
 import type { EditorController } from "./use-editor";
 
 export function Monitor({ api }: { api: EditorController }) {
@@ -11,9 +11,9 @@ export function Monitor({ api }: { api: EditorController }) {
     <section className="crt" aria-label="Preview monitor">
       <div className="crt-bar">
         <span className={`lamp ${api.playing ? "is-live" : ""}`} />
-        <span>SCREEN 01</span>
+
         <button className="mini" aria-pressed={api.guides} onClick={() => api.setGuides(!api.guides)}>
-          Safe zone
+          <Scan size={15} /> Guides
         </button>
         {api.comparison ? (
           <>
@@ -29,7 +29,7 @@ export function Monitor({ api }: { api: EditorController }) {
           </>
         ) : api.selection?.track === "video" && api.assetFor(api.selection.clip.assetId)?.url ? (
           <label className="mini">
-            Compare 3×
+            <Columns2 size={15} /> Compare 3×
             <input
               type="file"
               hidden
@@ -42,15 +42,9 @@ export function Monitor({ api }: { api: EditorController }) {
             />
           </label>
         ) : null}
-        <strong className="timecode" data-testid="timecode">
-          {formatTimecode(api.time)}
-        </strong>
-        <span className="crt-meta">
-          {api.aspect} · {api.fps} FPS
-        </span>
       </div>
       <div className={`crt-glass aspect-${api.aspect.replace(":", "")}`}>
-        <canvas ref={api.canvasRef} data-testid="monitor-canvas" />
+        <canvas onClick={api.togglePlay} ref={api.canvasRef} data-testid="monitor-canvas" />
         {api.comparison && <Compare api={api} />}
         {empty ? (
           <div className="empty-monitor">

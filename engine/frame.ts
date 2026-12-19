@@ -63,11 +63,6 @@ export function paintFramed(
   ctx.restore();
   if (options.caption) drawCaption(ctx, options.caption, width, height, options.fonts);
   if (options.guides) drawGuides(ctx, width, height, options.aspect, options.fonts);
-  if (options.beat > 0.04) {
-    ctx.strokeStyle = `rgba(200,255,46,${options.beat})`;
-    ctx.lineWidth = Math.max(3, width * 0.008);
-    ctx.strokeRect(8, 8, width - 16, height - 16);
-  }
 }
 
 export function paintIdle(ctx: CanvasRenderingContext2D): void {

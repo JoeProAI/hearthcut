@@ -1,4 +1,5 @@
 "use client";
+import { Repeat2, MoveRight, Blend, Waves, Maximize2, Zap, Ticket, Clapperboard } from "lucide-react";
 import { useEffect, useState } from "react";
 import { watchStages } from "@/lib/progress";
 import { inspectVideo, museQuote, ratios, sizes } from "@/lib/muse";
@@ -194,54 +195,52 @@ export function ShotPanel({ api }: { api: EditorController }) {
   const free = !paid;
   return (
     <section className="shots">
-      <div className="launch-badge">
-        Free Launch Crew {config.watermark === false ? "(Early Access · No Watermark)" : "(Early Access)"}
-      </div>
-      <small>
-        Sign in for 10 starter credits.{" "}
-        {config.watermark === false
-          ? "Free exports are watermark free during early testing."
-          : config.watermark
-            ? "Free GPU shots carry the studio.dollargif.com mark."
-            : ""}
-      </small>
-      <header className="panel-title">
-        Shot room <span>{target ? "Beat " + String(index + 1).padStart(2, "0") : "New take"}</span>
-      </header>
+      <header className="lab-title">
+        <h2>Shot lab</h2>
+        <span>{target ? "Shot " + String(index + 1).padStart(2, "0") : "New take"}</span>
+      </header>{" "}
       <fieldset disabled={busy}>
-        <select
-          aria-label="Engine"
-          value={mode}
-          onChange={(e) => {
-            modeSet(e.target.value);
-            length(5);
-            say("");
-            show([]);
-          }}
-        >
-          <option value="ltx">LTX-2.5 · Daytona GPU</option>
-          <option value="video">Muse Video 2.0 · 20 refs · BYOK{config.hosted ? " / Pro" : ""}</option>
-          <option value="image">Muse Image 2.0 · 2K · BYOK{config.hosted ? " / Pro" : ""}</option>
-        </select>
+        <div className="engine-row">
+          <span>Model</span>
+          <select
+            aria-label="Engine"
+            value={mode}
+            onChange={(e) => {
+              modeSet(e.target.value);
+              length(5);
+              say("");
+              show([]);
+            }}
+          >
+            <option value="ltx">LTX-2.5 · Daytona GPU</option>
+            <option value="video">Muse Video 2.0 · 20 refs · BYOK{config.hosted ? " / Pro" : ""}</option>
+            <option value="image">Muse Image 2.0 · 2K · BYOK{config.hosted ? " / Pro" : ""}</option>
+          </select>
+        </div>
         {local ? (
           <>
             <div className="shot-actions">
-              {shots.map((a) => (
-                <button
-                  key={a}
-                  aria-pressed={action === a}
-                  onClick={() => {
-                    choose(a);
-                    say("");
-                  }}
-                >
-                  {a === "RIFE" ? "RIFE 60" : a === "SeedVR2" ? "SeedVR2 2×" : a}
-                </button>
-              ))}
+              {shots.map((a, i) => {
+                const Icon = [Repeat2, MoveRight, Blend, Waves, Maximize2, Zap][i];
+                return (
+                  <button
+                    key={a}
+                    aria-pressed={action === a}
+                    onClick={() => {
+                      choose(a);
+                      say("");
+                    }}
+                  >
+                    <Icon size={20} />
+                    {["Retake", "Extend", "Bridge", "Smooth", "Upscale", "FlashVSR"][i]}
+                  </button>
+                );
+              })}
             </div>
             <small>
               {finish
-                ? "Finish the selected shot and compare at 3×."
+                ? (action === "RIFE" ? "RIFE 60 fps" : action === "SeedVR2" ? "SeedVR2 2×" : "FlashVSR") +
+                  " · Compare details at 3×."
                 : action === "Retake"
                   ? "Replace this beat from its opening frame."
                   : action === "Extend"
@@ -303,12 +302,13 @@ export function ShotPanel({ api }: { api: EditorController }) {
         )}
         {!finish && (
           <>
+            <label className="direction">Shot direction</label>
             <textarea
               aria-label="Shot direction"
               value={prompt}
               maxLength={4000}
               onChange={(e) => describe(e.target.value)}
-              placeholder="Describe the camera, motion and sound…"
+              placeholder="Describe the motion, light and sound…"
             />
             <div className="specs">
               {image ? (
@@ -357,7 +357,7 @@ export function ShotPanel({ api }: { api: EditorController }) {
             </div>
           </>
         )}
-        {local && (
+        {local && api.creditView && (
           <label>
             Use{" "}
             <select
@@ -394,10 +394,27 @@ export function ShotPanel({ api }: { api: EditorController }) {
           disabled={!!invalid || (!finish && !prompt.trim()) || !!api.busy}
           onClick={() => void run()}
         >
-          {local ? action : image ? "Create keyframes" : "Generate video"}
+          <Clapperboard size={17} />
+          {local ? (finish ? "Run " + action : action + " shot") : image ? "Create keyframes" : "Generate video"}
         </button>
       </fieldset>
-      <small role="status">{message || invalid}</small>
+      {(message || (invalid && api.creditView)) && <small role="status">{message || invalid}</small>}
+      <div className="launch-badge">
+        <Ticket size={17} />{" "}
+        <div>
+          <b>Free Launch Crew</b> {config.watermark === false ? "(Early Access · No Watermark)" : "(Early Access)"}
+          <small>
+            {api.creditView
+              ? api.creditView.starterCredits + " starter credits left. "
+              : "Sign in for 10 starter credits. "}
+            {config.watermark === false
+              ? "Free exports stay clean during early testing."
+              : config.watermark
+                ? "Free GPU shots carry the studio.dollargif.com mark."
+                : ""}
+          </small>
+        </div>
+      </div>
       {urls.map((url, i) => (
         <a key={i} href={url} target="_blank" rel="noreferrer">
           Open result {i + 1} ↗

@@ -1,151 +1,279 @@
 "use client";
 
+import { useRef, useState } from "react";
 import { formatTimecode } from "@/lib/format";
 import type { AspectId } from "@/lib/types";
-
-const ASPECTS: AspectId[] = ["1:1", "9:16", "16:9"];
-import { ChevronLeft, ChevronRight, Pause, Play, Scissors, Trash2 } from "lucide-react";
+import {
+  ArrowUpRight,
+  Clapperboard,
+  FolderOpen,
+  SlidersHorizontal,
+  PanelsTopLeft,
+  Upload,
+  Download,
+  Play,
+  Pause,
+  SkipBack,
+  SkipForward,
+  Maximize,
+  Scissors,
+  Trash2,
+  Plus,
+  Minus,
+  AudioLines,
+  Ticket,
+  PanelRightClose,
+  PanelRightOpen,
+  Film,
+  FilePlus2,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import { CreditsDrawer } from "./CreditsDrawer";
 import { Inspector } from "./Inspector";
 import { Session } from "./Session";
-import { Mark } from "./Mark";
 import { MediaBin } from "./MediaBin";
 import { Monitor } from "./Monitor";
 import { NodeRail } from "./NodeRail";
 import { Timeline } from "./Timeline";
 import { useEditor } from "./use-editor";
+import { ShotPanel } from "./ShotPanel";
+import { ExportPanel } from "./ExportPanel";
+import "./studio.css";
 
+const tabs = [
+  ["Shot lab", Clapperboard],
+  ["Media", FolderOpen],
+  ["Adjust", SlidersHorizontal],
+  ["Pipeline", PanelsTopLeft],
+  ["Export", Download],
+] as const;
 export function Editor() {
   const api = useEditor();
+  const [panel, set] = useState(0),
+    [focus, wide] = useState(false),
+    [zoom, scale] = useState(1);
+  const side = useRef<HTMLElement>(null);
+  const monitor = useRef<HTMLDivElement>(null);
+  function open(i: number) {
+    set(i);
+    wide(false);
+    requestAnimationFrame(() => {
+      if (side.current) side.current.scrollTop = 0;
+      if (matchMedia("(max-width: 900px)").matches)
+        side.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }
+  const clips = api.videoClips;
+  const position = clips.findIndex((c) => api.time < c.end);
+  const step = (direction: number) => {
+    const current = position < 0 ? clips.length - 1 : position;
+    const next =
+      clips[direction < 0 && api.time > clips[current]?.start + 0.1 ? current : Math.max(0, current + direction)];
+    api.seek(next?.start ?? api.programDuration, true);
+    if (next) api.setSelectedId(next.id);
+  };
+  const duration = formatTimecode(api.programDuration).slice(3);
   return (
-    <div className="bay-root">
-      <header className="mast">
-        <div className="brand">
-          <Mark />
-          <div className="brand-copy">
-            <span className="brand-kicker">DOLLARGIF / STUDIO</span>
-            <h1 className="brand-name">HearthCut</h1>
+    <div className={"studio" + (focus ? " focus" : "")}>
+      <header className="sign">
+        <div className="identity">
+          <a
+            aria-label="DollarGIF Darkroom"
+            href="https://dollargif.com"
+            className="word"
+            target="_blank"
+            rel="noreferrer"
+          >
+            dollar<i>gif</i>
+          </a>
+          <a className="door" href="https://dollargif.com" target="_blank" rel="noreferrer">
+            DollarGIF Darkroom <ArrowUpRight size={14} />
+          </a>
+        </div>
+        <div className="flaps">
+          <small>HearthCut / Edit bay</small>
+          <div aria-label="Studio">
+            {"STUDIO".split("").map((c) => (
+              <b key={c} aria-hidden>
+                {c}
+              </b>
+            ))}
           </div>
         </div>
-        <a className="back" href="https://dollargif.com" target="_blank" rel="noreferrer">
-          DollarGIF Darkroom
-        </a>
-        <Session />
-        <label className="project-field">
-          <span>REEL</span>
-          <input value={api.projectName} onChange={(event) => api.setProjectName(event.target.value)} maxLength={48} />
-        </label>
-        <div className="seg" role="radiogroup" aria-label="Aspect ratio">
-          {ASPECTS.map((aspect) => (
-            <button
-              key={aspect}
-              type="button"
-              role="radio"
-              aria-checked={api.aspect === aspect}
-              className={`seg-btn ${api.aspect === aspect ? "is-on" : ""}`}
-              onClick={() => api.setAspect(aspect as AspectId)}
-            >
-              {aspect}
-            </button>
-          ))}
-        </div>
-        <div className="seg" role="radiogroup" aria-label="Frame rate">
-          {([30, 60] as const).map((fps) => (
-            <button
-              key={fps}
-              type="button"
-              role="radio"
-              aria-checked={api.fps === fps}
-              className={`seg-btn ${api.fps === fps ? "is-on" : ""}`}
-              onClick={() => api.setFps(fps)}
-            >
-              {fps}
-            </button>
-          ))}
-        </div>
-        <div className="mast-actions">
-          <button
-            type="button"
-            className="btn btn-ghost"
-            onClick={() => void api.exportWebm()}
-            disabled={api.videoClips.length === 0 || api.busy !== null}
-          >
-            {api.busy === "export" ? `EXPORT ${Math.round(api.exportProgress * 100)}%` : "EXPORT WEBM"}
+        <div className="sign-actions">
+          <Session />
+          <button onClick={() => api.fileRef.current?.click()} disabled={!!api.busy} aria-label="Import media">
+            <Upload />
+            <span>Import</span>
           </button>
-          <button
-            type="button"
-            className="btn btn-cyan"
-            data-testid="dry-run"
-            onClick={() => void api.runJob("dry-run")}
-            disabled={api.videoClips.length === 0 || api.busy !== null}
-          >
-            {api.busy === "job" ? "PRICING" : "DRY RUN $0"}
+          <button className="primary" aria-label="Export" onClick={() => open(4)}>
+            <Download />
+            Export
           </button>
         </div>
       </header>
-
-      <div className="deck-grid">
-        <MediaBin api={api} />
-        <div className="stage-column">
+      <main className="cutroom">
+        <nav className="toolrail" aria-label="Editor panels">
+          {tabs.map(([name, Icon], i) => (
+            <button key={name} aria-pressed={!focus && i === panel} onClick={() => open(i)}>
+              <Icon />
+              {name}
+            </button>
+          ))}
+          <button
+            className="fresh"
+            disabled={!!api.busy}
+            onClick={() => {
+              if (!api.assets.length || confirm("Start a new reel? Unsaved edits will be cleared.")) {
+                api.clearProject();
+                open(1);
+              }
+            }}
+          >
+            <FilePlus2 />
+            New reel
+          </button>
+        </nav>
+        <div className="screen" ref={monitor}>
+          <div className="reelbar">
+            <Film size={18} />
+            <input
+              aria-label="Reel name"
+              value={api.projectName}
+              maxLength={48}
+              onChange={(e) => api.setProjectName(e.target.value)}
+            />
+            {api.demo && <span className="sample">Demo</span>}
+            <select
+              aria-label="Frame shape"
+              value={api.aspect}
+              onChange={(e) => api.setAspect(e.target.value as AspectId)}
+            >
+              {["16:9", "9:16", "1:1"].map((a) => (
+                <option key={a}>{a}</option>
+              ))}
+            </select>
+            <select aria-label="Frame rate" value={api.fps} onChange={(e) => api.setFps(+e.target.value as 30 | 60)}>
+              <option value={30}>30 fps</option>
+              <option value={60}>60 fps</option>
+            </select>
+            <button className="expand" aria-label="Toggle wide preview" onClick={() => wide(!focus)}>
+              {focus ? <PanelRightOpen /> : <PanelRightClose />}
+            </button>
+          </div>
           <Monitor api={api} />
-          <div className="transport" aria-label="Transport">
-            <button type="button" className="btn btn-key" aria-label="Shuttle reverse" onClick={() => api.shuttle(-1)}>
-              <ChevronLeft size={16} strokeWidth={1.75} />J
-            </button>
-            <button type="button" className="btn btn-key" aria-label="Pause" onClick={() => api.shuttle(0)}>
-              K
-            </button>
-            <button type="button" className="btn btn-key" aria-label="Shuttle forward" onClick={() => api.shuttle(1)}>
-              L
-              <ChevronRight size={16} strokeWidth={1.75} />
-            </button>
-            <button
-              type="button"
-              className="btn btn-rec transport-play"
-              data-testid="play"
-              onClick={api.togglePlay}
-              disabled={api.videoClips.length === 0 && api.audioClips.length === 0}
-            >
-              {api.playing ? <Pause size={16} strokeWidth={1.75} /> : <Play size={16} strokeWidth={1.75} />}
-              {api.playing ? "PAUSE" : "PLAY"}
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={api.splitAtPlayhead}
-              disabled={api.selection?.track !== "video"}
-            >
-              <Scissors size={16} strokeWidth={1.75} />
-              SPLIT
-            </button>
-            <button type="button" className="btn btn-ghost" onClick={api.deleteSelected} disabled={!api.selection}>
-              <Trash2 size={16} strokeWidth={1.75} />
-              LIFT
-            </button>
-            <button
-              type="button"
-              className="credits-pill"
-              onClick={() => api.setCreditsOpen(!api.creditsOpen)}
-              data-testid="credits-pill"
-            >
-              <span>CREW {api.creditView?.starterCredits ?? "·"}</span>
-              <span>{api.creditView?.credits ?? 0} CR</span>
-            </button>
-            <span className="transport-code">{formatTimecode(api.time)}</span>
-            <span className="transport-rate">
-              {api.rate < 0 ? `REVERSE ${Math.abs(api.rate)}X` : api.rate === 1 ? "1X" : `${api.rate}X`}
-            </span>
+          <div className="playbar">
+            <div className="clock">
+              <strong>{formatTimecode(api.time).slice(3)}</strong>
+              <span> / {duration}</span>
+            </div>
+            <div className="commands">
+              <button aria-label="Previous shot" onClick={() => step(-1)}>
+                <SkipBack />
+              </button>
+              <button
+                className="roll"
+                data-testid="play"
+                aria-label={api.playing ? "Pause" : "Play"}
+                onClick={api.togglePlay}
+                disabled={!api.programDuration}
+              >
+                {api.playing ? <Pause /> : <Play />}
+              </button>
+              <button aria-label="Next shot" onClick={() => step(1)}>
+                <SkipForward />
+              </button>
+            </div>
+            <div className="viewctl">
+              <button aria-label={api.muted ? "Unmute" : "Mute"} onClick={api.toggleMute}>
+                {api.muted ? <VolumeX /> : <Volume2 />}
+              </button>
+              <button
+                aria-label="Full screen"
+                onClick={() => {
+                  if (document.fullscreenElement) void document.exitFullscreen();
+                  else if (monitor.current?.requestFullscreen)
+                    void monitor.current.requestFullscreen().catch(() => wide(true));
+                  else wide(!focus);
+                }}
+              >
+                <Maximize />
+              </button>
+            </div>
           </div>
         </div>
-        <Inspector api={api} />
-      </div>
-
-      <section className="timeline-dock" aria-label="Magnetic timeline">
-        <Timeline api={api} />
-        <NodeRail api={api} />
-        <p className="status-line" role="status" aria-live="polite">
-          {api.status}
-        </p>
+        <aside className="rightside" ref={side} hidden={focus}>
+          <div className="pane" hidden={panel !== 0}>
+            <ShotPanel api={api} />
+          </div>
+          <div className="pane" hidden={panel !== 1}>
+            <MediaBin api={api} />
+          </div>
+          <div className="pane" hidden={panel !== 2 && panel !== 3}>
+            {panel === 3 && (
+              <>
+                <h2>Pipeline</h2>
+                <NodeRail api={api} />
+                <button
+                  className="btn btn-cyan"
+                  data-testid="dry-run"
+                  onClick={() => void api.runJob("dry-run")}
+                  disabled={!clips.length || !!api.busy}
+                >
+                  Estimate reel · Free
+                </button>
+              </>
+            )}
+            <Inspector api={api} adjust={panel === 2} />
+          </div>
+          <div className="pane" hidden={panel !== 4}>
+            <h2>Export</h2>
+            <ExportPanel api={api} />
+          </div>
+        </aside>
+      </main>
+      <section className="strip" aria-label="Magnetic timeline">
+        <div className="stripbar">
+          <h2>Timeline</h2>
+          <span className="num">{clips.length} shots</span>
+          <button onClick={api.splitAtPlayhead} disabled={api.selection?.track !== "video"} aria-label="Split clip">
+            <Scissors />
+            <span>Split</span>
+          </button>
+          <button onClick={api.deleteSelected} disabled={!api.selection} aria-label="Remove clip">
+            <Trash2 />
+          </button>
+          <button className="quota" data-testid="credits-pill" onClick={() => api.setCreditsOpen(true)}>
+            <Ticket />
+            {api.creditView
+              ? api.creditView.starterCredits + " crew · " + api.creditView.credits + " paid"
+              : "Free Launch Crew"}
+          </button>
+          <div className="zoom">
+            <button aria-label="Zoom out" disabled={zoom <= 1} onClick={() => scale(zoom - 0.5)}>
+              <Minus />
+            </button>
+            <input
+              aria-label="Timeline zoom"
+              type="range"
+              min="1"
+              max="5"
+              step=".5"
+              value={zoom}
+              onChange={(e) => scale(+e.target.value)}
+            />
+            <button aria-label="Zoom in" disabled={zoom >= 5} onClick={() => scale(zoom + 0.5)}>
+              <Plus />
+            </button>
+          </div>
+        </div>
+        <Timeline api={api} zoom={zoom} />
+        <div className="foot">
+          <AudioLines size={14} />
+          <span role="status">{api.status}</span>
+          <span>Space to play &nbsp; / &nbsp; S to split &nbsp; / &nbsp; J K L to shuttle</span>
+        </div>
       </section>
       <CreditsDrawer api={api} />
       <div ref={api.sinkRef} className="media-sink" />

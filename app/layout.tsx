@@ -5,6 +5,7 @@ import "./globals.css";
 
 export const metadata = {
   title: "HearthCut | DollarGIF Studio",
+  icons: { apple: "/brand/dollargif/apple-icon.png" },
   description: "Cut a reel, retake a beat and finish a loop in your browser.",
 };
 export const viewport = { themeColor: "#03040a" };

@@ -18,7 +18,7 @@ export function MediaBin({ api }: { api: EditorController }) {
           disabled={api.busy !== null}
         >
           <Upload size={16} strokeWidth={1.75} />
-          INGEST
+          Import
         </button>
         <button
           type="button"
@@ -27,7 +27,7 @@ export function MediaBin({ api }: { api: EditorController }) {
           onClick={() => void api.loadDemo()}
           disabled={api.busy !== null}
         >
-          {api.busy === "demo" ? "CUTTING" : "DEMO REEL"}
+          {api.busy === "demo" ? "CUTTING" : "Load demo"}
         </button>
       </div>
       <input
@@ -38,7 +38,14 @@ export function MediaBin({ api }: { api: EditorController }) {
         multiple
         onChange={(event) => {
           const list = event.target.files;
-          if (list && list.length) void api.addFiles(list);
+          if (list?.length) {
+            if (
+              api.demo &&
+              window.confirm("Replace the sample reel with your files? Choose Cancel to append them instead.")
+            )
+              api.clearProject();
+            void api.addFiles(list);
+          }
           event.target.value = "";
         }}
       />
@@ -74,9 +81,15 @@ export function MediaBin({ api }: { api: EditorController }) {
         <p>RTX PRO 6000 / warm compute</p>
         {process.env.NEXT_PUBLIC_BENCHMARK_ORIGIN && (
           <section className="specs">
-            {["720p", "1080p", "rife", "seed"].map((name) => (
-              <button key={name} className="mini" disabled={!!api.busy} onClick={() => void api.loadBenchmark(name)}>
-                Load {name}
+            {(["720p", "1080p", "combined"] as const).map((name) => (
+              <button
+                key={name}
+                style={name === "combined" ? { gridColumn: "1 / -1" } : undefined}
+                className="mini"
+                disabled={!!api.busy}
+                onClick={() => void api.loadBenchmark(name)}
+              >
+                {name === "combined" ? "Compare 2× upscale + 60 fps · 65 MB" : "Load " + name}
               </button>
             ))}
           </section>

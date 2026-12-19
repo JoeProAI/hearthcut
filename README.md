@@ -7,7 +7,7 @@ Browser edit bay for picture, sound, and spot-GPU automation. The timeline plays
 ## What runs where
 
 - The page is a Next.js App Router client: canvas preview, WebAudio, trim, split, reorder, grade, captions, and a MediaRecorder WebM export.
-- **Load Demo Sequence** paints three procedural clips and a kick bed in the browser. No upload is required to play, scrub, or export.
+* Pacific Drift opens as a local four shot edit with a synthesized soundtrack. See public/reel/credits.txt for footage sources.
 - `GET /api/models` and `GET /api/templates` serve the open-weight registry and the five automation templates.
 - `POST /api/jobs` with `{ "mode": "dry-run" }` returns the FFmpeg shell script, the ComfyUI workflow JSON, the Daytona sandbox spec, and the spot credit estimate. Nothing is launched.
 - `POST /api/jobs` with `{ "mode": "live" }` launches only when the estimate is inside the credit cap and the 15-minute auto-stop, and a key is configured.
