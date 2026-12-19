@@ -1,0 +1,13 @@
+  .mark {
+    justify-self: start;
+    font: 900 30px/1 var(--font-display);
+    text-decoration: none;
+    letter-spacing: .01em;
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .mark i {
+    font-style: normal;
+    color: var(--color-velvet-1);
+  }
