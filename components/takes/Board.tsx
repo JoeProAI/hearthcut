@@ -93,7 +93,13 @@ function Tile({
   }, [f, look, index, plan, active, offset]);
   return <canvas aria-label={plan.name + " preview"} ref={ref} />;
 }
-export default function Board() {
+export default function Board({ initialFile, onExit, transferLabel, transfer }: {
+  initialFile?: File;
+  onExit?: () => void;
+  transferLabel?: string;
+  transfer?: (file: File, beats: Plan["beats"]) => Promise<void>;
+} = {}) {
+  const [sourceFile, rememberFile] = useState<File>();
   const [frames, setFrames] = useState<Frame[]>([]),
     [plans, setPlans] = useState<Plan[]>([]),
     [hits, setHits] = useState<Moment[]>([]),
@@ -170,6 +176,7 @@ export default function Board() {
       setHits(h);
       title(file?.name || "Pacific Drift");
       demo(!file);
+      rememberFile(file);
       update({
         ...blank,
         shape: settings.shape,
@@ -196,7 +203,7 @@ export default function Board() {
       saved = parseStyle(localStorage.getItem(key) || "null");
     } catch {}
     change(saved);
-    void analyze(undefined, saved);
+    void analyze(initialFile, saved);
     // The practice reel loads once. Changing a preference must not discard edits.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -258,16 +265,17 @@ export default function Board() {
       className="creator"
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
+        e.stopPropagation();
         e.preventDefault();
         const file = e.dataTransfer.files[0];
         if (file && !loading) void analyze(file);
       }}
     >
       <header>
-        <a className="brand" target="_blank" rel="noreferrer" href="https://dollargif.com">
+        {onExit ? <button onClick={onExit} aria-label="Return to editor"><X size={16} /> Editor</button> : <a className="brand" target="_blank" rel="noreferrer" href="https://dollargif.com">
           dollar<i>gif</i>
-        </a>
-        <span>STUDIO</span>
+        </a>}
+        {!onExit && <span>STUDIO</span>}
         <div className="source">
           <FileVideo2 size={16} />
           <strong>{name}</strong>
@@ -554,8 +562,19 @@ export default function Board() {
                 {hint}
               </div>
             )}
+            {transfer && sourceFile && selected !== 5 && (
+              <>
+                <button className="save" disabled={!!loading} onClick={async () => {
+                  load("Opening timeline…");
+                  try { await transfer(sourceFile, plan.beats); }
+                  catch { say("Could not open the cut. Your preview is still here."); }
+                  finally { load(""); }
+                }}>{transferLabel} <ArrowUpRight size={16} /></button>
+                <small>Transfers timing and source audio only. Preview effects stay here.</small>
+              </>
+            )}
             <div className="actions">
-              <button className="save" disabled={!!loading} onClick={() => void exportTake()}>
+              <button className={transfer && sourceFile && selected !== 5 ? "secondary-export" : "save"} disabled={!!loading} onClick={() => void exportTake()}>
                 <Download />
                 Save {selected === 5 ? "PNG" : "preview GIF"}
               </button>

@@ -12,7 +12,7 @@ The older whole reel controls produce scripts and dry runs. Production refuses t
 
 1. Set Supabase URL and anonymous key, configure the email template to show the OTP token, and apply ledger.sql with a server database role that can access the tables under RLS. Set DATABASE_URL with TLS. Sessions expire with the access token. Sign in again after expiry. Do not import developer balances. Use the studio only with verified identity in production.
 2. Use a private, dedicated S3 compatible bucket. Set STUDIO_BUCKET, STUDIO_ENDPOINT, region and restricted credentials. Permit CORS GET, HEAD and PUT from the studio origin with Content-Type, If-None-Match and Range. Require conditional creates. Set retention and user quotas before public access. Uploads transfer complete selected source files. Signed download links last an hour. A storage lifecycle policy must expire media and checkpoints.
-3. BYOK needs the bucket and identity. Exclude x-meta-key from all request tracing. Keys stay in React state. Video inputs must already be unrotated MP4 or MOV at 24 fps in a supported 720p size. Example conversion follows.
+3. Audio and video references need the bucket and identity. Exclude x-meta-key from all request tracing. Personal keys stay in the active password input between requests. Video inputs must already be unrotated MP4 or MOV at 24 fps in a supported 720p size. Example conversion follows.
 
 ```sh
 ffmpeg -i input.mov -vf "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,fps=24" -c:v libx264 -c:a aac normalized.mp4
@@ -29,7 +29,7 @@ Validate provider credentials and any application logs in an isolated staging en
 
 ## Free Launch Crew
 
-Apply the complete idempotent ledger.sql migration before rollout. A verified account receives 10 starter credits once on first wallet access, including accounts from before the offer. The starter balance is separate from purchased credits. Five 720p shots cost 10. Two 720p shots, two RIFE passes and one SeedVR2 pass also cost 10. Browser editing and exports and both Muse BYOK modes never spend studio credits. OpenRouter bills the key owner.
+Apply the complete idempotent ledger.sql migration before rollout. A verified account receives 10 starter credits once on first wallet access, including accounts from before the offer. The starter balance is separate from purchased credits. Five 720p shots cost 10. Two 720p shots, two RIFE passes and one SeedVR2 pass also cost 10. Browser editing and exports and both Muse BYOK modes never spend studio credits. The selected provider bills the key owner.
 
 The free GPU path requires a signed in person, PostgreSQL, and Vercel's platform supplied x-vercel-forwarded-for. Enable Vercel system environment variables. A missing address blocks the free path. Free claims allow five jobs per account and fifteen per hashed IP over ten rolling minutes. Refunded attempts count toward the rate limit. DAILY_FREE_CREDIT_CAP defaults to 100 across all accounts per UTC day. Zero pauses free claims. The cap meters starter credits, not dollars. A failed launch before sandbox creation returns the reservation. Paid credits require explicit selection and bypass free limits. Hosted Muse remains off.
 
@@ -38,6 +38,14 @@ Run the concurrency test using an empty disposable local PostgreSQL database wit
 ```sh
 node --import tsx --test integration/crew.test.ts
 ```
+
+## Six Takes and personal keys
+
+The first action opens a local 2 to 30 second video in Six Takes. A creator can transfer timing and original audio into the timeline. The first transfer replaces the demo. Later transfers append. Framing, captions, loop blends and zoom envelopes are local preview effects. The reaction GIF shortcut targets the timeline.
+
+Only the Studio server handles Daytona credentials. No infrastructure key is needed for local edits or personal Muse requests. Under Generate a video or Create a keyframe, choose Meta developer or OpenRouter. Switching provider clears the key. Do not enable request header or body logging. Do not paste keys in chat.
+
+A Meta developer key travels in x-meta-key to the same origin /api/meta route on each call. The route sends bearer authorization only to api.meta.ai, refuses redirects and never writes credentials to storage. Check key requests one video listing and discards the result. Image references on this path have a combined 3 MB input limit. Verify image and video permissions separately before release.
 
 ## OpenRouter and returning creators
 

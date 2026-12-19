@@ -13,7 +13,7 @@ import type { EditorController } from "./use-editor";
 const TABS = [
   ["script", "FFMPEG"],
   ["comfy", "COMFY"],
-  ["manifest", "DAYTONA"],
+  ["manifest", "WORKER"],
 ] as const;
 
 export function Inspector({ api, adjust }: { api: EditorController; adjust: boolean }) {
@@ -64,7 +64,7 @@ export function Inspector({ api, adjust }: { api: EditorController; adjust: bool
         <>
           <section className="meter" data-testid="gpu-meter">
             <header className="panel-title">
-              <span>DAYTONA SPOT METER</span>
+              <span>RENDER ESTIMATE</span>
               <span className="meter-tools">
                 <button
                   type="button"
@@ -125,8 +125,8 @@ export function Inspector({ api, adjust }: { api: EditorController; adjust: bool
             </label>
             <p className="bin-note">
               {api.daytonaConfigured
-                ? "Live spot key is present on the server."
-                : "No DAYTONA_API_KEY. Dry run stays at $0."}
+                ? "Studio manages GPU access."
+                : "Preview only. Estimates cost no credits."}
             </p>
           </section>
 

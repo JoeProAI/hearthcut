@@ -2,7 +2,8 @@
 import Image from "next/image";
 import { Repeat2, MoveRight, Blend, Waves, Maximize2, Zap, Ticket, Clapperboard } from "lucide-react";
 import { useEffect, useState, useRef } from "react";
-import { router, personalMuse, rejection } from "@/lib/openrouter";
+import { QuickTakes } from "./QuickTakes";
+import { metaClient, router, personalMuse, rejection } from "@/lib/openrouter";
 import { Download, Film, ImagePlus, ChevronRight, Scissors, ArrowLeft } from "lucide-react";
 import { watchStages } from "@/lib/progress";
 import { inspectVideo, museQuote, ratios, sizes } from "@/lib/muse";
@@ -49,6 +50,7 @@ export function ShotPanel({
   api: EditorController;
   open: (panel: number) => void;
 }) {
+  const [meta, setMeta] = useState(false);
   const [start, home] = useState(true),
     [hasKey, present] = useState(false);
   const secret = useRef<HTMLInputElement>(null),
@@ -83,7 +85,7 @@ export function ShotPanel({
     };
   }, []);
   function select(value: string) {
-    if (value === "ltx" || value === "comfy" || start) clear();
+    clear();
     if (value === "comfy") choose("RIFE");
     modeSet(value);
     home(false);
@@ -98,9 +100,10 @@ export function ShotPanel({
     pending.current = controller;
     wait(true);
     try {
-      const r = await router(secret.current?.value.trim() || "", controller.signal).check();
+      const key = secret.current?.value.trim() || "";
+      const r = await (meta ? metaClient(key, controller.signal) : router(key, controller.signal)).check();
       if (!controller.signal.aborted)
-        say(r.ok ? "OpenRouter accepted this key. No credits spent." : rejection(r.status));
+        say(r.ok ? provider + " accepted this key. No credits spent." : rejection(r.status).replace("OpenRouter", provider));
     } catch {
       say("Could not verify your key.");
     } finally {
@@ -146,6 +149,7 @@ export function ShotPanel({
     image = mode === "image",
     spec = shotQuote(action, hd),
     finish = local && spec.finish;
+  const provider = meta && !hosted ? "Meta" : "OpenRouter";
   const duration = target ? target.end - target.start : 0;
   const selected = refs.filter((r) => !image || r.kind === "images");
   const videos = selected.filter((r) => r.kind === "videos"),
@@ -168,7 +172,7 @@ export function ShotPanel({
       if (previous && videos.length) invalid = "For an extension, remove other video references.";
       else if (hosted && (!api.creditView || api.creditView.credits < quote.credits))
         invalid = "Select a personal key or add paid credits.";
-      else if (!hosted && !hasKey) invalid = "Use an OpenRouter key starting with sk-or-.";
+      else if (!hosted && !hasKey) invalid = meta ? "Enter a Meta developer key for Muse." : "Use an OpenRouter key starting with sk-or-.";
       else if (!hosted && selected.some((r) => r.kind !== "images") && !api.creditView)
         invalid = "Sign in to upload audio or video references.";
     } else if (comfy && !config.comfy) invalid = "ComfyUI is in preview. GPU rendering is off.";
@@ -246,6 +250,8 @@ export function ShotPanel({
           stop();
         }
       } else {
+        if (meta && !hosted && selected.filter(r => r.kind === "images").reduce((n, r) => n + r.file.size, 0) > 3000000)
+          throw Error("Use up to 3 MB of reference images combined with a Meta key.");
         const inputs: { images: string[]; videos: string[]; audios: string[]; previous?: string } = {
           images: [],
           videos: [],
@@ -266,9 +272,9 @@ export function ShotPanel({
           size,
           ...inputs,
         };
-        say("Submitting to OpenRouter…");
+        say("Submitting to " + provider + "…");
         if (!hosted) {
-          const blobs = await personalMuse(secret.current!.value.trim(), request, controller.signal, say);
+          const blobs = await personalMuse(secret.current!.value.trim(), request, controller.signal, say, meta);
           controller.signal.throwIfAborted();
           results.current = blobs.map((blob) => URL.createObjectURL(blob));
           result = { urls: results.current };
@@ -300,7 +306,7 @@ export function ShotPanel({
       }
       say(image ? "Keyframes ready. Save one or animate it." : "Added to your timeline.");
     } catch (e) {
-      say(controller.signal.aborted ? "Stopped waiting. Check OpenRouter before resubmitting." : (e as Error).message);
+      say(controller.signal.aborted ? "Stopped waiting. Check your provider before resubmitting." : (e as Error).message);
     } finally {
       wait(false);
       if (local || hosted) void api.refreshCredits();
@@ -329,32 +335,24 @@ export function ShotPanel({
     return (
       <section className="shots first">
         <header className="lab-title">
-          <h2>Quick start</h2>
+          <h2>Create</h2>
           <span>Shot lab</span>
         </header>
-        <div className="quick">
-          <b>{api.demo ? "Try the sample reel" : "Make a reaction GIF"}</b>
-          <small>Save a 3 second loop. No sign in needed.</small>
-          <button
-            className="btn btn-cyan"
-            disabled={!api.videoClips.length || !!api.busy}
-            onClick={async () => {
-              say("");
-              const done = await api.exportGif({ seconds: 3, top: "", bottom: "" });
-              say(done ? "GIF saved. Add captions in Export." : "Could not save the loop. Check your clip.");
-            }}
-          >
-            <Download size={16} />
-            {api.busy === "export" ? Math.round(api.exportProgress * 100) + "%" : "Download GIF · Free"}
+        <QuickTakes api={api} />
+        <div className="paths">
+          <button disabled={!api.videoClips.length || !!api.busy} onClick={async () => {
+            say("");
+            const done = await api.exportGif({ seconds: 3, top: "", bottom: "" });
+            say(done ? "GIF saved." : "Could not save the loop. Check your clip.");
+          }}>
+            <Download />
+            <span>{api.busy === "export" ? Math.round(api.exportProgress * 100) + "%" : "Save a reaction GIF"}
+              <small>3 second loop · Free</small></span><ChevronRight />
           </button>
           {message && <small role="status">{message}</small>}
-        </div>
-        <div className="paths">
           <button onClick={() => open(4)}>
             <Scissors />
-            <span>
-              Edit a loop<small>Captions, timing and export · Free</small>
-            </span>
+            <span>Edit a loop<small>Captions, timing and export · Free</small></span>
             <ChevronRight />
           </button>
           <button onClick={() => select("ltx")}>
@@ -374,14 +372,14 @@ export function ShotPanel({
           <button onClick={() => select("video")}>
             <Film />
             <span>
-              Generate a video<small>Muse Video 2 · From $0.32 with your key</small>
+              Generate a video<small>Muse Video 2 · Meta or OpenRouter</small>
             </span>
             <ChevronRight />
           </button>
           <button onClick={() => select("image")}>
             <ImagePlus />
             <span>
-              Create a keyframe<small>Muse Image 2 · $0.01 with your key</small>
+              Create a keyframe<small>Muse Image 2 · Meta or OpenRouter</small>
             </span>
             <ChevronRight />
           </button>
@@ -419,8 +417,8 @@ export function ShotPanel({
           >
             <option value="ltx">Edit shot · LTX 2.5</option>
             <option value="comfy">ComfyUI workflows</option>
-            <option value="video">Muse Video 2 · OpenRouter{config.hosted ? " / Pro" : ""}</option>
-            <option value="image">Muse Image 2 · OpenRouter{config.hosted ? " / Pro" : ""}</option>
+            <option value="video">Muse Video 2{config.hosted ? " / Pro" : ""}</option>
+            <option value="image">Muse Image 2{config.hosted ? " / Pro" : ""}</option>
           </select>
         </div>
         {local ? (
@@ -486,21 +484,33 @@ export function ShotPanel({
             )}
             {!hosted && (
               <>
+                <label>Use your own key
+                  <select aria-label="Muse provider" value={meta ? "meta" : "router"} onChange={e => {
+                    clear();
+                    say("");
+                    setMeta(e.target.value === "meta");
+                  }}>
+                    <option value="router">OpenRouter</option>
+                    <option value="meta">Meta developer · Muse</option>
+                  </select>
+                </label>
                 <input
+                  key={provider}
                   type="password"
                   autoComplete="off"
-                  aria-label="OpenRouter key"
+                  aria-label={provider + " key"}
                   ref={secret}
                   spellCheck={false}
-                  placeholder="OpenRouter key · sk-or-…"
+                  placeholder={meta ? "Meta developer key" : "OpenRouter key · sk-or-…"}
                   onChange={(e) => {
-                    present(/^sk-or-\S+$/.test(e.target.value.trim()));
+                    const value = e.target.value.trim();
+                    present(meta ? /^[!-~]{12,512}$/.test(value) && !value.startsWith("sk-or-") : /^sk-or-\S+$/.test(value));
                     say("");
                   }}
                 />
                 <div className="keys">
-                  <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noreferrer">
-                    Get a limited key ↗
+                  <a href={meta ? "https://dev.meta.ai/" : "https://openrouter.ai/settings/keys"} target="_blank" rel="noreferrer">
+                    Get a {provider} key ↗
                   </a>
                   <button disabled={!hasKey} onClick={() => void checkKey()}>
                     Check key
@@ -515,8 +525,8 @@ export function ShotPanel({
                   </button>
                 </div>
                 <small>
-                  Sent only to OpenRouter. Cleared on reload or when you leave after a request. Studio charges 0
-                  credits.
+                  {meta ? "Studio relays this key to Meta for each request." : "Your browser sends this key directly to OpenRouter."}
+                  {" "}Key stays in memory until cleared or reloaded. {provider} bills you. Studio charges 0 credits.
                 </small>
               </>
             )}
@@ -681,7 +691,7 @@ export function ShotPanel({
               {image
                 ? count + (count === 1 ? " image" : " images")
                 : seconds + "s out + " + quote.input.toFixed(2) + "s in = " + quote.units.toFixed(2) + "s billed"}{" "}
-              · {hosted ? quote.credits + " cr" : "≈ $" + quote.usd.toFixed(2) + " OpenRouter"}
+              · {hosted ? quote.credits + " cr" : "≈ $" + quote.usd.toFixed(2) + " " + provider}
             </>
           ) : null}
         </output>

@@ -33,8 +33,7 @@ export function CreditsDrawer({ api }: { api: EditorController }) {
         <div>
           <strong>FREE LAUNCH CREW</strong>
           <span>
-            Browser editing, GIF and DollarGIF export, and Muse BYOK use zero studio credits. OpenRouter bills your own
-            key.
+            Browser editing, GIF and DollarGIF export, and Muse BYOK use zero studio credits. Your selected provider bills your own key.
           </span>
           <span>
             {view

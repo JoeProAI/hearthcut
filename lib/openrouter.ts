@@ -1,7 +1,7 @@
 import { MUSE } from "./models";
 import { ratios, sizes } from "./muse";
 
-type MuseInput = {
+export type MuseInput = {
   kind: "video" | "image";
   prompt: string;
   count: number;
@@ -85,40 +85,58 @@ export function rejection(status: number) {
   if (status === 429) return "OpenRouter is busy. Wait before retrying.";
   return "OpenRouter request incomplete. Check activity before retrying.";
 }
-export function imageBytes(data: { data?: { b64_json?: string }[] }, count: number) {
+export function imageBytes(data: { data?: { b64_json?: string }[] }, count: number, provider = "OpenRouter") {
   if (!Array.isArray(data.data) || data.data.length !== count)
-    throw Error("Unexpected image count. Check OpenRouter activity.");
+    throw Error("Unexpected image count. Check " + provider + " activity.");
   return data.data.map((item) => {
     const value = item.b64_json;
-    if (typeof value !== "string" || !value.startsWith("iVBORw0KGgo")) throw Error("Expected a PNG from OpenRouter.");
+    if (typeof value !== "string" || !value.startsWith("iVBORw0KGgo")) throw Error("Expected a PNG from " + provider + ".");
     return value;
   });
 }
 
-export async function personalMuse(key: string, input: MuseInput, signal: AbortSignal, progress: (s: string) => void) {
-  const client = router(key, signal);
-  const initial = await client.submit(input.kind, museBody(input));
-  if (!initial.ok) throw Error(rejection(initial.status));
+export function metaClient(key: string, signal: AbortSignal) {
+  const call = (op: string, data: object = {}) => fetch("/api/meta", {
+    method: "POST", cache: "no-store", credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
+    headers: { "Content-Type": "application/json", "x-meta-key": key }, signal,
+    body: JSON.stringify({ op, ...data }),
+  });
+  return {
+    check: () => call("check"),
+    submit: (input: MuseInput) => call("submit", { input }),
+    poll: (id: string) => call("poll", { id }),
+    content: (id: string) => call("content", { id }),
+  };
+}
+
+export async function personalMuse(key: string, input: MuseInput, signal: AbortSignal, progress: (s: string) => void, meta = false) {
+  const provider = meta ? "Meta" : "OpenRouter";
+  const error = (status: number) => rejection(status).replace("OpenRouter", provider);
+  const direct = router(key, signal);
+  const client = meta ? metaClient(key, signal) : direct;
+  const body = museBody(input);
+  const initial = meta ? await metaClient(key, signal).submit(input) : await direct.submit(input.kind, body);
+  if (!initial.ok) throw Error(error(initial.status));
   const data = await initial.json();
   if (input.kind === "image")
-    return imageBytes(data, input.count).map(
+    return imageBytes(data, input.count, provider).map(
       (value) => new Blob([Uint8Array.from(atob(value), (c) => c.charCodeAt(0))], { type: "image/png" }),
     );
   const id = data.id;
-  if (!validJob(id)) throw Error("Missing render ID. Check OpenRouter activity.");
+  if (!validJob(id)) throw Error("Missing render ID. Check " + provider + " activity.");
   for (let i = 0; i < 180; i++) {
     signal.throwIfAborted();
     const poll = await client.poll(id);
-    if (!poll.ok) throw Error(rejection(poll.status));
+    if (!poll.ok) throw Error(error(poll.status));
     const { status } = await poll.json();
-    if (terminalFailure(status)) throw Error("OpenRouter could not finish this video.");
+    if (terminalFailure(status)) throw Error(provider + " could not finish this video.");
     if (status === "completed") {
       const result = await client.content(id);
-      if (!result.ok) throw Error(rejection(result.status));
+      if (!result.ok) throw Error(error(result.status));
       return [await result.blob()];
     }
-    progress("OpenRouter · " + (status === "pending" ? "Queued" : "Rendering"));
+    progress(provider + " · " + (status === "pending" ? "Queued" : "Rendering"));
     await new Promise((resolve) => setTimeout(resolve, 4000));
   }
-  throw Error("Still processing. Check OpenRouter activity before retrying.");
+  throw Error("Still processing. Check " + provider + " activity before retrying.");
 }

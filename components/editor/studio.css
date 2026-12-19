@@ -1161,3 +1161,42 @@
     padding: 11px;
   }
 }
+
+.studio .first .debut {
+  padding: 17px;
+  background: radial-gradient(ellipse at 100% 0%, #1e3980, transparent 68%), #0e1935;
+  border-color: #395280;
+  gap: 8px;
+}
+.debut .take-kicker {
+  color: #ace6ff;
+  font: 600 10px var(--font-mono, monospace);
+  letter-spacing: .13em;
+}
+.studio .debut h3 {
+  font: 850 clamp(30px, 2.4vw, 39px)/1.05 "Big Shoulders Variable",sans-serif;
+  letter-spacing: -.02em;
+  margin: 2px 0;
+  color: #fff;
+}
+.studio .debut p {
+  font: 500 14px/1.4 var(--font-ui);
+  margin: 0;
+  color: #e1e9ff;
+}
+.studio .debut small { text-align: center; font-size: 12px; }
+.studio .debut .try-reel:not(.btn) {
+  display: flex; align-items: center; justify-content: center; gap: 7px;
+  padding: 7px; background: transparent; color: #bceaff;
+  border: none; font: 650 14px var(--font-ui);
+}
+.studio .debut .try-reel:hover { text-decoration: underline; }
+.takes-room {
+  color: white; background: #060916; padding: 0; border: none; margin: 0;
+  width: 100vw; max-width: none; height: 100dvh; max-height: none;
+  overflow: auto; overscroll-behavior: contain;
+}
+.takes-room::backdrop { background: #060916; }
+body:has(.takes-room[open]) { overflow: hidden; }
+.takes-room .secondary-export { flex: 1; }
+.takes-room .creator aside > .save { flex: none; }

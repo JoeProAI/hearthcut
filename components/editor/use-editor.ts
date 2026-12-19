@@ -33,6 +33,7 @@ export interface Asset {
   duration: number;
   width: number;
   height: number;
+  file?: File;
   recipe?: RecipeId;
   url?: string;
 }
@@ -635,6 +636,7 @@ export function useEditor() {
             id: createId("asset"),
             name: file.name,
             kind: "video",
+            file,
             duration: meta.duration,
             width: meta.width,
             height: meta.height,
@@ -1090,7 +1092,7 @@ export function useEditor() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.repeat || typingTarget(event.target)) return;
+      if (event.repeat || typingTarget(event.target) || document.querySelector(".takes-room[open]")) return;
       const key = event.key.toLowerCase();
       if (event.code === "Space") {
         event.preventDefault();
@@ -1320,6 +1322,29 @@ export function useEditor() {
     clearProject,
     loadDemo,
     addFiles,
+    async appendTake(file: File, beats: {start: number; end: number}[]) {
+      if (busy || !beats.length) return false;
+      pause();
+      const replaceDemo = demo && !assets.some(a => a.file);
+      const clip = await addFiles([file]);
+      if (!clip) return false;
+      const cuts = beats.map(b => ({
+        ...clip, id: createId("clip"), inPoint: b.start, outPoint: Math.min(b.end, clip.outPoint),
+      }));
+      // addFiles probes the media and initially appends one untrimmed clip.
+      setVideoClips(current => [...(replaceDemo ? [] : current.filter(c => c.id !== clip.id)), ...cuts]);
+      if (replaceDemo) {
+        setAudioClips([]);
+        setCaptionText("");
+        setCoverFrame(false);
+        setProjectName(file.name.replace(/\.[^.]+$/, "").slice(0, 48));
+      }
+      setComparison(null);
+      setSelectedId(cuts[0].id);
+      publishTime(replaceDemo ? 0 : videoDuration);
+      setStatus("TAKE ADDED · " + cuts.length + (cuts.length === 1 ? " BEAT" : " BEATS"));
+      return true;
+    },
     async loadBenchmark(name: "720p" | "1080p" | "combined") {
       const root = process.env.NEXT_PUBLIC_BENCHMARK_ORIGIN;
       if (!root || busy) return;
