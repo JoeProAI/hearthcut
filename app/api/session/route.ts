@@ -3,7 +3,7 @@ import { hostedReady } from "@/lib/studio-access";
 import { shotAvailability } from "@/lib/shot-config";
 import { ipKey, watermarkEnabled } from "@/lib/crew";
 import { allowBurst } from "@/lib/limits";
-import { auth, firebaseConfig, firebaseWorkspace, workspaceIdFrom } from "@/lib/workspace";
+import { auth, verifyShortSession, firebaseConfig, firebaseWorkspace, workspaceIdFrom } from "@/lib/workspace";
 import { readAccount } from "@/lib/billing-store";
 import { cookies } from "next/headers";
 export async function GET(r: Request) {
@@ -17,6 +17,7 @@ export async function GET(r: Request) {
       refill: process.env.ENABLE_CREW_REFILL === "true",
       watermark: watermarkEnabled(),
       firebase,
+      google: process.env.ENABLE_FIREBASE_GOOGLE === "true",
       enabled: !!firebase,
       signedIn: "id" in w,
       hosted: !!firebase && hostedReady(owner),
@@ -44,15 +45,23 @@ export async function POST(r: Request) {
   const ip = ipKey(r);
   if (ip && !(await allowBurst("login", ip, 20)))
     return fail(429, "Please wait a minute before trying again.");
-  const expiresIn = 5 * 86400 * 1000;
+  let expiresIn = 5 * 86400 * 1000;
   let session: string, workspace;
   try {
     const service = auth();
-    const claims = await service.verifyIdToken(body.idToken, true);
+    const admin = !!process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+    const claims = admin ? await service.verifyIdToken(body.idToken, true) : await verifyShortSession(body.idToken);
+    if (claims.firebase.sign_in_provider === "google.com" && process.env.ENABLE_FIREBASE_GOOGLE !== "true")
+      return fail(403, "Use email sign in.");
     workspace = firebaseWorkspace(claims);
     if (!workspace || !Number.isFinite(claims.auth_time) || Date.now() / 1000 - claims.auth_time > 300)
       return fail(403, "Verify your email and sign in again.");
-    session = await service.createSessionCookie(body.idToken, { expiresIn });
+    if (admin) session = await service.createSessionCookie(body.idToken, { expiresIn });
+    else {
+      expiresIn = Math.floor((claims.exp * 1000 - Date.now()) / 1000) * 1000;
+      if (expiresIn <= 0 || body.idToken.length > 3800) return fail(401, "Please sign in again.");
+      session = body.idToken;
+    }
   } catch {
     return fail(401, "Unable to verify this sign in. Please try again.");
   }

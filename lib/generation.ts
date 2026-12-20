@@ -22,7 +22,7 @@ export function generationAvailability(
     env.AWS_ACCESS_KEY_ID &&
     env.AWS_SECRET_ACCESS_KEY &&
     env.FIREBASE_PROJECT_ID && env.FIREBASE_APP_ID &&
-    env.FIREBASE_SERVICE_ACCOUNT_JSON && env.FIREBASE_WEB_API_KEY
+    env.FIREBASE_WEB_API_KEY
   );
   return {
     createVideo:

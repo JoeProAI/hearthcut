@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { firebaseConfig, firebaseWorkspace } from "../lib/workspace";
+import { currentAccount, firebaseConfig, firebaseWorkspace } from "../lib/workspace";
 import { allowBurst } from "../lib/limits";
 import type { DecodedIdToken } from "firebase-admin/auth";
 
@@ -18,7 +18,8 @@ test("public Firebase settings exclude server keys and require a wallet database
     appId: "web",
     authDomain: "demo.firebaseapp.com",
   });
-  for (const k in env) assert.equal(firebaseConfig({ ...env, [k]: "" }), null);
+  assert.ok(firebaseConfig({ ...env, FIREBASE_SERVICE_ACCOUNT_JSON: "" }));
+  for (const k in env) if(k !== "FIREBASE_SERVICE_ACCOUNT_JSON") assert.equal(firebaseConfig({ ...env, [k]: "" }), null);
 });
 test("only verified Google and password sessions map to wallets", () => {
   const user = {
@@ -58,4 +59,13 @@ test("Redis burst guard blocks excessive and malformed counters", async () => {
 });
 test("Vercel Neon prefix supports wallet configuration",()=>{
  assert.ok(firebaseConfig({NEON_DATABASE_URL:"db",FIREBASE_PROJECT_ID:"studio",FIREBASE_WEB_API_KEY:"public",FIREBASE_APP_ID:"test",FIREBASE_SERVICE_ACCOUNT_JSON:"private"}));
+});
+
+test("short sessions reject revoked, mismatched, disabled and unverified accounts", () => {
+  const claims = {uid:"u", email:"test@example.org", auth_time:100};
+  const user = {localId:"u",email:claims.email,emailVerified:true,validSince:"100"};
+  assert.equal(currentAccount(claims,user),true);
+  for(const change of [{localId:"x"},{email:"x@example.org"},{disabled:true},{emailVerified:false},{validSince:"101"},{validSince:"invalid"}])
+    assert.equal(currentAccount(claims,{...user,...change}),false);
+  assert.equal(currentAccount(claims,undefined),false);
 });

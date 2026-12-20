@@ -11,7 +11,7 @@ async function browserAuth(config: FirebaseOptions) {
   return { client, sdk };
 }
 export function Session() {
-  const [state, set] = useState<{ firebase?: FirebaseOptions; signedIn: boolean }>({ signedIn: false });
+  const [state, set] = useState<{ firebase?: FirebaseOptions; google?: boolean; signedIn: boolean }>({ signedIn: false });
   const [email, address] = useState(""),
     [password, secret] = useState(""),
     [create, signup] = useState(false),
@@ -131,9 +131,9 @@ export function Session() {
           ) : (
             <>
               <p>Get 10 starter credits on your first verified sign in. No card needed.</p>
-              <button type="button" disabled={busy} onClick={() => void submit("google")}>
+              {state.google && <button type="button" disabled={busy} onClick={() => void submit("google")}>
                 Continue with Google
-              </button>
+              </button>}
               <input
                 type="email"
                 aria-label="Email address"
