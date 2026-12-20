@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -38,8 +39,10 @@ def setup():
     os.environ["UV_LINK_MODE"]="copy"
     execute("sync", [HERE / "tools/bin/uv", "sync", "--frozen", "--no-dev", "--python", "3.11"],
                    cwd=ROOT)
-    checkpoint = Path("/weights/ace15")
+    checkpoint = ROOT / "checkpoints"
     checkpoint.mkdir(exist_ok=True)
+    os.environ["HF_HUB_DOWNLOAD_TIMEOUT"]="120"
+    os.environ["HF_HUB_DISABLE_XET"]="1"
     os.environ["ACESTEP_CHECKPOINTS_DIR"] = str(checkpoint)
     os.environ["PYTHONPATH"] = str(ROOT)
     os.environ["GRADIO_ANALYTICS_ENABLED"] = "False"
@@ -55,9 +58,13 @@ def render():
 
     job = json.loads((HERE / "job.json").read_text())
     target = Path(os.environ["ACESTEP_CHECKPOINTS_DIR"])
-    snapshot_download("ACE-Music/Ace-Step1.5", local_dir=str(target),
-                      allow_patterns=["vae/*", "Qwen3-Embedding-0.6B/*", "acestep-v15-turbo/*",
-                                      "acestep-5Hz-lm-1.7B/*"], max_workers=4)
+    cache=Path("/weights/ace15-v2")
+    if (cache / "ready").is_file():
+        shutil.copytree(cache, target, dirs_exist_ok=True, copy_function=shutil.copyfile)
+    else:
+        snapshot_download("ACE-Music/Ace-Step1.5", local_dir=str(target),
+                          allow_patterns=["vae/*", "Qwen3-Embedding-0.6B/*", "acestep-v15-turbo/*",
+                                          "acestep-5Hz-lm-1.7B/*"], max_workers=4)
     handler = AceStepHandler()
     status, ok = handler.initialize_service(project_root=str(ROOT), config_path="acestep-v15-turbo",
                                             device="cuda", use_flash_attention=False)
@@ -85,7 +92,18 @@ def render():
                                      {"If-None-Match": "*"}, method="PUT")
     with urllib.request.urlopen(request, timeout=70):
         pass
-    Path("output/result.json").write_text(json.dumps({"complete":True,"renderSec":round(time.monotonic()-then,2)}))
+    elapsed=round(time.monotonic()-then,2)
+    if not (cache/"ready").is_file():
+        try:
+            for file in target.rglob("*"):
+                rel=file.relative_to(target)
+                if file.is_file() and ".cache" not in rel.parts and "__pycache__" not in rel.parts:
+                    (cache/rel).parent.mkdir(parents=True,exist_ok=True)
+                    shutil.copyfile(file,cache/rel)
+            (cache/"ready").write_text(REV)
+        except OSError:
+            pass
+    Path("output/result.json").write_text(json.dumps({"complete":True,"renderSec":elapsed}))
 
 
 if __name__ == "__main__":
