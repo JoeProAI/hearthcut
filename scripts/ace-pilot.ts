@@ -29,6 +29,8 @@ async function main() {
 }
 main().catch((e) => {
   const message = String(e?.message);
+  const diagnostic=message.match(/ACE_STAGE ([\s\S]{1,1250})ACE_FAILED/);
+  if(diagnostic)console.log("ACE_STAGE",diagnostic[1].replace(/\s+/g," "));
   const safe = message.match(
     /(?:ACE_FAILED \w+|(?:HTTP|status code) \d+|[a-zA-Z]+Error|[a-zA-Z]+Exception|(?:No |Missing )score|CUDA out of memory|not found|Unauthorized|[Pp]reempted|Forbidden|[Tt]imeout|[Tt]imed out|[a-zA-Z]+ is not configured|exceeds the|pip failed|ModuleNotFoundError)/g,
   );

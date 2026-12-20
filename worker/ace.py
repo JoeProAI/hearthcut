@@ -1,6 +1,7 @@
 """Private ACE Step 1.5 worker. No provider credentials or user footage."""
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -14,24 +15,35 @@ ROOT = HERE / "ace"
 START = time.monotonic()
 
 
+def execute(stage, command, **kwargs):
+    proc = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **kwargs)
+    if proc.returncode:
+        text = proc.stdout.decode("utf8", "ignore")[-1200:]
+        text = re.sub(r"https?://\S+|[A-Za-z0-9_=]{30,}", "[redacted]", text)
+        print("ACE_STAGE", stage, text, flush=True)
+        raise RuntimeError(stage)
+
+
 def setup():
     # Use a local runtime for code. Only the model cache persists.
     if not Path("/weights").is_dir():
         raise RuntimeError("volume")
-    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "uv==0.9.26"], check=True)
+    execute("pip", [sys.executable, "-m", "pip", "install", "-q", "uv==0.9.26"])
     url = "https://codeload.github.com/ACE-Music/ACE-Step-1.5/tar.gz/" + REV
     urllib.request.urlretrieve(url, "source.tar.gz")
     with tarfile.open("source.tar.gz") as archive:
         archive.extractall(filter="data")
         Path(archive.getnames()[0].split("/")[0]).rename(ROOT)
-    subprocess.run([sys.executable, "-m", "uv", "sync", "--frozen", "--no-dev", "--python", "3.11"],
-                   cwd=ROOT, check=True)
+    os.environ["UV_HTTP_TIMEOUT"]="150"
+    os.environ["UV_LINK_MODE"]="copy"
+    execute("sync", [sys.executable, "-m", "uv", "sync", "--frozen", "--no-dev", "--python", "3.11"],
+                   cwd=ROOT)
     checkpoint = Path("/weights/ace15")
     checkpoint.mkdir(exist_ok=True)
     os.environ["ACESTEP_CHECKPOINTS_DIR"] = str(checkpoint)
     os.environ["PYTHONPATH"] = str(ROOT)
     os.environ["GRADIO_ANALYTICS_ENABLED"] = "False"
-    subprocess.run([ROOT / ".venv/bin/python", Path(__file__).resolve(), "render"], check=True)
+    execute("render", [ROOT / ".venv/bin/python", Path(__file__).resolve(), "render"])
 
 
 def render():
