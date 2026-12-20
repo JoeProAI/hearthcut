@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 // Upstash is a burst guard. The transaction in Neon is authoritative for spend.
 export async function allowBurst(scope: "login" | "render", key: string, limit: number) {
-  const url = process.env.UPSTASH_REDIS_REST_URL,
-    token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  const custom = !!(process.env.UPSTASH_REDIS_REST_URL || process.env.UPSTASH_REDIS_REST_TOKEN);
+  const url = custom ? process.env.UPSTASH_REDIS_REST_URL : process.env.KV_REST_API_URL,
+    token = custom ? process.env.UPSTASH_REDIS_REST_TOKEN : process.env.KV_REST_API_TOKEN;
   if (!url && !token) return true;
   if (!url?.startsWith("https://") || !token) return false;
   const bucket = Math.floor(Date.now() / 60000);
