@@ -28,7 +28,7 @@ def setup():
     # Use a local runtime for code. Only the model cache persists.
     if not Path("/weights").is_dir():
         raise RuntimeError("volume")
-    execute("pip", [sys.executable, "-m", "pip", "install", "-q", "uv==0.9.26"])
+    execute("pip", [sys.executable, "-m", "pip", "install", "--target", "tools", "-q", "uv==0.9.26"])
     url = "https://codeload.github.com/ACE-Music/ACE-Step-1.5/tar.gz/" + REV
     urllib.request.urlretrieve(url, "source.tar.gz")
     with tarfile.open("source.tar.gz") as archive:
@@ -36,7 +36,7 @@ def setup():
         Path(archive.getnames()[0].split("/")[0]).rename(ROOT)
     os.environ["UV_HTTP_TIMEOUT"]="150"
     os.environ["UV_LINK_MODE"]="copy"
-    execute("sync", [sys.executable, "-m", "uv", "sync", "--frozen", "--no-dev", "--python", "3.11"],
+    execute("sync", [HERE / "tools/bin/uv", "sync", "--frozen", "--no-dev", "--python", "3.11"],
                    cwd=ROOT)
     checkpoint = Path("/weights/ace15")
     checkpoint.mkdir(exist_ok=True)
