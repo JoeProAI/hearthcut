@@ -1,3 +1,4 @@
+import {meetsMargin} from "@/lib/pilot";
 import { workspaceIdFrom } from "@/lib/workspace";
 import { planId, priceId, planSandbox } from "@/lib/plan-payments";
 import { offers } from "@/lib/offers";
@@ -10,6 +11,7 @@ export async function POST(r: Request) {
   if (!("id" in user) || !user.person || !user.id.startsWith("firebase:")) return fail("Sign in first.", 401);
   const id = (await r.json().catch(() => null))?.offer;
   if (!planId(id)) return fail("Choose a plan.");
+  if (!meetsMargin(id)) return fail("Test checkout paused until measured costs support a 60% margin.",409);
   try {
     const monthly = offers[id].monthly;
     const params = new URLSearchParams({

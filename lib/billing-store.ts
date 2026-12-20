@@ -1,3 +1,4 @@
+import {gpuMicros,holdMicros} from "./pilot";
 import { allowance, bundle, takeUnit, returnUnit, type Resource, type Bundle, type Offer } from "./offers";
 import { CrewLimit, reserveCrew, watermarkEnabled } from "./crew";
 import postgres from "postgres";
@@ -495,4 +496,13 @@ export async function commitGeneration(workspace:string,resource:Resource,jobId:
     if(error instanceof CrewLimit)return {ok:false as const,limited:true,error:error.message};
     throw error;
   }
+}
+
+// Only confirmed clean shutdown or handoff releases the unused reservation.
+// A crash, timeout or uncertain cleanup leaves the entire hold in place.
+export async function settlePilot(workspace:string,job:string,action:string,elapsedMs:number) {
+  if(!db || !Number.isSafeInteger(elapsedMs) || elapsedMs<0)return;
+  const micros = Math.min(holdMicros,gpuMicros(Math.ceil(elapsedMs/1000)));
+  await db`UPDATE studio_entries SET entry=${JSON.stringify({micros,pending:false,action,elapsedMs})}::text::jsonb
+    WHERE id=${"pilot:"+job} AND workspace=${workspace} AND entry->>'pending'='true'`;
 }

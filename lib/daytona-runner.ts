@@ -123,9 +123,12 @@ export async function runSpotJob(opts: {
   jobJson: string;
   client: RunnerClient;
   onCreated?: (id: string) => void;
+  // Only transfer ownership after a successful execution and cleanup.
+  handoff?: (box:RunnerSandbox)=>Promise<boolean>;
 }): Promise<RunResult> {
   assertLaunchAllowed(opts);
   let sandbox: RunnerSandbox | undefined;
+  let transferred = false;
   let removed = false;
   let primary: unknown;
   let result: RunResult | undefined;
@@ -167,10 +170,11 @@ export async function runSpotJob(opts: {
       throw new Error(`Worker exited ${exec.exitCode}: ${exec.stdout.slice(-1500)}`);
     }
     result = { sandboxId: sandbox.id, stdout: exec.stdout.slice(-4000), workerResult };
+    if (opts.handoff) transferred = await opts.handoff(sandbox);
   } catch (error) {
     primary = error;
   } finally {
-    if (sandbox && !removed) {
+    if (sandbox && !removed && !transferred) {
       try {
         await sandbox.remove();
         removed = true;

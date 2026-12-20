@@ -34,8 +34,9 @@ export function Plans({ ready, signedIn, sandbox }: { ready: boolean; signedIn: 
     <section id="plans" className="plans">
       <h2>What can I make for free?</h2>
       <p>
-        Unlimited browser edits and exports. Verify your email once for 10 image generations and 2 video
-        generations. Using one never reduces the other.
+        Edit and export in your browser for free. No account needed. Verify your email for a one time
+        allowance of 10 Studio images and 2 five second videos.
+        {!ready && " Studio generation is waiting for GPU setup."}
       </p>
       <div className="planGrid">
         {order.map((id) => {
@@ -93,11 +94,18 @@ export function Plans({ ready, signedIn, sandbox }: { ready: boolean; signedIn: 
         </p>
       </div>
       <small>
-        {!ready && "Studio generation is awaiting GPU setup. "}{" "}
         {sandbox
           ? "Test checkout only."
           : "Paid plans are previews. No purchases or automatic renewals are active."}{" "}
-        Monthly units expire at the end of the paid period. Muse and shot edits are separate.
+        Monthly units expire at the end of the paid period.
+      </small>
+      <p>
+        <strong>Premium generation is separate.</strong> Hosted Muse uses 1 paid credit per second of input
+        and output video combined, or 1 per group of up to 5 images in a request. Your personal key uses zero
+        Studio credits. Your provider may charge you.
+      </p>
+      <small>
+        Shot edits have their own quotes. <a href="/docs/credits">See pricing examples</a>
       </small>
     </section>
   );

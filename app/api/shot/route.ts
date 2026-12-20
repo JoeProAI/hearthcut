@@ -8,8 +8,14 @@ import { readFile } from "node:fs/promises";
 import { workspaceIdFrom } from "@/lib/workspace";
 import { storage } from "@/lib/media";
 import { shots, shotQuote } from "@/lib/shots";
-import { commitGeneration, commitLiveJob, refundLiveJob, reserveOwnerRun } from "@/lib/billing-store";
-import { createDaytonaRunnerClient, runSpotJob } from "@/lib/daytona-runner";
+import {
+  settlePilot,
+  commitGeneration,
+  commitLiveJob,
+  refundLiveJob,
+  reserveOwnerRun,
+} from "@/lib/billing-store";
+import { runStudioJob } from "@/lib/warm-worker";
 import { resolveCreditCap } from "@/lib/cap";
 import { GPU_CLASSES } from "@/lib/models";
 export const maxDuration = 800;
@@ -113,8 +119,9 @@ export async function POST(r: Request) {
     checkpoint = crypto.randomUUID() + ".mp4";
   const debit = w.owner
     ? await reserveOwnerRun(w, id, action, spec.quote.credits, expected)
-    : creation && expected===0 ? await commitGeneration(w.id,still?"images":"videos",id,crewIp)
-    : await commitLiveJob(w.id, spec.quote, id, expected, crewIp ?? undefined);
+    : creation && expected === 0
+      ? await commitGeneration(w.id, still ? "images" : "videos", id, crewIp)
+      : await commitLiveJob(w.id, spec.quote, id, expected, crewIp ?? undefined);
   if (!debit.ok) return fail(debit.error, debit.limited ? 429 : 402);
   const workspace = w.id,
     mark = debit.watermark;
@@ -136,24 +143,25 @@ export async function POST(r: Request) {
   async function run() {
     let created = false;
     try {
-      const client = await createDaytonaRunnerClient();
-      try {
-        for (let attempt = 0; attempt < 2; attempt++) {
-          const jobJson = JSON.stringify({
-            comfy,
-            action,
-            hd,
-            seconds,
-            prompt,
-            inputs,
-            mark,
-            put: await store.put(output),
-            save: await store.put(checkpoint),
-            resume: (await store.exists(checkpoint)) ? await store.get(checkpoint) : null,
-          });
-          try {
-            await runSpotJob({
-              client,
+      const started = Date.now();
+      let retried = false;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const jobJson = JSON.stringify({
+          comfy,
+          action,
+          hd,
+          seconds,
+          prompt,
+          inputs,
+          mark,
+          put: await store.put(output),
+          save: await store.put(checkpoint),
+          resume: (await store.exists(checkpoint)) ? await store.get(checkpoint) : null,
+        });
+        try {
+          const { reused } = await runStudioJob(
+            workspace,
+            {
               workerSource,
               jobJson,
               costUsd,
@@ -182,19 +190,25 @@ export async function POST(r: Request) {
                   gpuType: gpu.daytonaGpuType,
                 },
               },
-            });
-            break;
-          } catch (e) {
-            if (!/preempt/i.test(String(e)) || attempt || costUsd * 2 > creditCapUsd || runtimeSec * 2 > 750)
-              throw e;
-            if (await store.exists(output)) break;
-          }
+            },
+            background && process.env.STUDIO_WARM_REUSE !== "false" ? 10000 : 0,
+          );
+          const elapsedMs = Date.now() - started;
+          console.info("studio_gpu", { action, elapsedMs, reused, retried });
+          if (crewIp && !retried)
+            await settlePilot(workspace, id, action, elapsedMs).catch(() =>
+              console.warn("Retained GPU budget hold"),
+            );
+          break;
+        } catch (e) {
+          if (!/preempt/i.test(String(e)) || attempt || costUsd * 2 > creditCapUsd || runtimeSec * 2 > 750)
+            throw e;
+          retried = true;
+          if (await store.exists(output)) break;
         }
-        if (!(await store.exists(output))) throw Error("Missing output");
-        return Response.json({ urls: [await store.get(output)] });
-      } finally {
-        await client.close();
       }
+      if (!(await store.exists(output))) throw Error("Missing output");
+      return Response.json({ urls: [await store.get(output)] });
     } catch {
       if (created && (await store.completed(output)))
         return Response.json({ urls: [await store.get(output)] });
