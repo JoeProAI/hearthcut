@@ -69,7 +69,7 @@ export async function POST(request: Request) {
   const stripeKey = process.env.STRIPE_SECRET_KEY;
   if (stripeKey && process.env.ENABLE_STUDIO_CHECKOUT !== "true")
     return NextResponse.json({ error: "Studio checkout is awaiting approval." }, { status: 409 });
-  if (!stripeKey && (process.env.NODE_ENV === "production" || process.env.DATABASE_URL || process.env.DAYTONA_API_KEY))
+  if (!stripeKey && (process.env.NODE_ENV === "production" || (process.env.NEON_DATABASE_URL || process.env.DATABASE_URL) || process.env.DAYTONA_API_KEY))
     return NextResponse.json({ error: "Simulated checkout is local only." }, { status: 409 });
 
   if (record.confirm === true) {

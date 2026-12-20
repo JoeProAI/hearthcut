@@ -17,7 +17,7 @@ export async function GET(request: Request) {
     simulated:
       process.env.NODE_ENV !== "production" &&
       !process.env.STRIPE_SECRET_KEY &&
-      !process.env.DATABASE_URL &&
+      !(process.env.NEON_DATABASE_URL || process.env.DATABASE_URL) &&
       !process.env.DAYTONA_API_KEY,
     stripe: Boolean(process.env.STRIPE_SECRET_KEY && process.env.ENABLE_STUDIO_CHECKOUT === "true"),
   });

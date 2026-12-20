@@ -17,7 +17,7 @@ export function generationAvailability(
     env.ENABLE_STUDIO_SHOTS === "true" &&
     env.DAYTONA_API_KEY &&
     env.DAYTONA_WEIGHT_VOLUME_ID &&
-    env.DATABASE_URL &&
+    (env.NEON_DATABASE_URL || env.DATABASE_URL) &&
     env.STUDIO_BUCKET &&
     env.AWS_ACCESS_KEY_ID &&
     env.AWS_SECRET_ACCESS_KEY &&

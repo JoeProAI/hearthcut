@@ -15,7 +15,7 @@ export function hostedReady(owner: boolean, env: Record<string, string | undefin
   return !!(
     (env.ENABLE_HOSTED_MUSE === "true" || (owner && env.ENABLE_TEAM_MUSE === "true")) &&
     env.OPENROUTER_API_KEY &&
-    env.DATABASE_URL &&
+    (env.NEON_DATABASE_URL || env.DATABASE_URL) &&
     env.STUDIO_BUCKET &&
     env.AWS_ACCESS_KEY_ID &&
     env.AWS_SECRET_ACCESS_KEY

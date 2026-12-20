@@ -6,7 +6,7 @@ import { getIdentity } from "../cursor/identity";
 
 export function firebaseConfig(env: Record<string, string | undefined> = process.env) {
   const { FIREBASE_PROJECT_ID: projectId, FIREBASE_WEB_API_KEY: apiKey, FIREBASE_APP_ID: appId } = env;
-  if (!projectId || !apiKey || !appId || !env.FIREBASE_SERVICE_ACCOUNT_JSON || !env.DATABASE_URL) return null;
+  if (!projectId || !apiKey || !appId || !env.FIREBASE_SERVICE_ACCOUNT_JSON || !(env.NEON_DATABASE_URL || env.DATABASE_URL)) return null;
   return { projectId, apiKey, appId, authDomain: env.FIREBASE_AUTH_DOMAIN || projectId + ".firebaseapp.com" };
 }
 export function auth() {

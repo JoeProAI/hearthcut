@@ -56,3 +56,6 @@ test("Redis burst guard blocks excessive and malformed counters", async () => {
     process.env = old;
   }
 });
+test("Vercel Neon prefix supports wallet configuration",()=>{
+ assert.ok(firebaseConfig({NEON_DATABASE_URL:"db",FIREBASE_PROJECT_ID:"studio",FIREBASE_WEB_API_KEY:"public",FIREBASE_APP_ID:"test",FIREBASE_SERVICE_ACCOUNT_JSON:"private"}));
+});

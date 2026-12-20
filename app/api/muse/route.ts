@@ -13,7 +13,7 @@ export async function POST(r: Request) {
   if (
     (process.env.ENABLE_HOSTED_MUSE !== "true" && process.env.ENABLE_TEAM_MUSE !== "true") ||
     !key ||
-    !process.env.DATABASE_URL ||
+    !(process.env.NEON_DATABASE_URL || process.env.DATABASE_URL) ||
     r.headers.get("origin") !== new URL(r.url).origin ||
     r.headers.has("x-meta-key") ||
     r.headers.has("authorization")

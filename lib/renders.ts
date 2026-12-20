@@ -3,8 +3,8 @@ import { refundLiveJob } from "./billing-store";
 import { storage } from "./media";
 let db: ReturnType<typeof postgres> | undefined;
 function pool() {
-  if (!process.env.DATABASE_URL) throw Error("Postgres unavailable");
-  return (db ??= postgres(process.env.DATABASE_URL, { prepare: false, max: 3, idle_timeout: 3 }));
+  if (!(process.env.NEON_DATABASE_URL || process.env.DATABASE_URL)) throw Error("Postgres unavailable");
+  return (db ??= postgres((process.env.NEON_DATABASE_URL || process.env.DATABASE_URL)!, { prepare: false, max: 3, idle_timeout: 3 }));
 }
 export async function beginRender(workspace: string, id: string, action: string, output: string) {
   await pool()`INSERT INTO studio_renders (workspace,id,action,output) VALUES (${workspace},${id},${action},${output})`;

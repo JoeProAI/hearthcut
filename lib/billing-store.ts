@@ -154,7 +154,7 @@ async function transact<T>(
   session?: string,
   crewIp?: string,
 ): Promise<T> {
-  if (!process.env.DATABASE_URL) {
+  if (!(process.env.NEON_DATABASE_URL || process.env.DATABASE_URL)) {
     if (process.env.NODE_ENV === "production") throw new Error("Postgres is required.");
     return withLock(() => {
       const data = readFile();
@@ -164,7 +164,7 @@ async function transact<T>(
       return result;
     });
   }
-  db ??= postgres(process.env.DATABASE_URL, { prepare: false, max: 4, idle_timeout: 3 });
+  db ??= postgres((process.env.NEON_DATABASE_URL || process.env.DATABASE_URL)!, { prepare: false, max: 4, idle_timeout: 3 });
   return (await db.begin(async (sql) => {
     await sql`INSERT INTO studio_accounts VALUES (${workspace},${JSON.stringify(blank(workspace))}::text::jsonb) ON CONFLICT DO NOTHING`;
     const [row] = await sql`SELECT state FROM studio_accounts WHERE workspace=${workspace} FOR UPDATE`;
@@ -336,7 +336,7 @@ export function commitLiveJob(
   | { ok: true; mode: "free" | "paid"; credits: number; watermark: boolean; replay: boolean }
   | { ok: false; error: string; limited?: boolean }
 > {
-  if (crewIp && !process.env.DATABASE_URL)
+  if (crewIp && !(process.env.NEON_DATABASE_URL || process.env.DATABASE_URL))
     return Promise.resolve({ ok: false, error: "Free claims require Postgres." });
   return transact(
     workspaceId,
