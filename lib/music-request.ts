@@ -18,3 +18,23 @@ export function musicRequest(raw: unknown): MusicRequest | null {
     return null;
   return { prompt: prompt.trim(), lyrics: lyrics.trim(), bpm, seconds };
 }
+
+export function readRhyme(text: string) {
+  const data = JSON.parse(text);
+  if (
+    data?.format !== "rhyme.score.v1" ||
+    typeof data.prompt !== "string" ||
+    typeof data.lyrics !== "string" ||
+    typeof data.vocal !== "boolean" ||
+    !Number.isFinite(data.seconds) ||
+    data.seconds < 1
+  )
+    throw Error("Choose a Rhyme Protocol score file.");
+  return {
+    prompt: data.prompt.slice(0, 500),
+    lyrics: data.lyrics.slice(0, 1500),
+    seconds: Math.min(60, data.seconds),
+    vocal: data.vocal,
+    limited: data.prompt.length > 500 || data.lyrics.length > 1500 || data.seconds > 60,
+  };
+}

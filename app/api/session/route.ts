@@ -1,3 +1,4 @@
+import {aceReady} from "@/lib/ace";
 import { planSandbox } from "@/lib/plan-payments";
 import { generationAvailability } from "@/lib/generation";
 import { hostedReady } from "@/lib/studio-access";
@@ -14,6 +15,7 @@ export async function GET(r: Request) {
   return Response.json(
     {
       owner,
+      music: owner && aceReady(),
       history: process.env.ENABLE_BACKGROUND_RENDERS === "true",
       refill: false,
       sandboxPlans: planSandbox(),

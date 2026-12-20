@@ -127,7 +127,7 @@ export const guides: Guide[] = [
         "Import and arrange",
         "Import adds video or audio to your project. Choose New reel first to clear the example. Save anything important before clearing a reel. A browser reload can discard unsaved work.",
         "Tap a film or audio segment to open Adjust. Change its volume or trim the start and end. Move the playhead inside that segment and choose Split. Select a piece and use Delete to remove it. The following pictures close the gap. Check music alignment after a cut.",
-        "Choose Make music to compose a free instrumental on your device. Pick a sound, tempo and length, then choose Compose instrumental. Press play to audition it. Download the WAV or apply it to the timeline. Replacing audio keeps the video and its original sound. Turn down Original sound to make room for the music.",
+        "Choose Make music. Describe a style and tempo such as cinematic piano at 85 BPM. Free browser instruments recognize keywords. Match my video scans frames locally for the strongest visual change. Check the suggested time with Beat accent, then choose Compose free instrumental. Press play to audition it. Download the WAV or apply it to the timeline. Replacing audio keeps the video and its original sound. Turn down Original sound to make room for the music.",
       ],
       [
         "Move between tools",
@@ -136,6 +136,7 @@ export const guides: Guide[] = [
       ],
       [
         "Keyboard shortcuts",
+        "Compare the last four takes while the panel remains open. Download before leaving. Import from Rhyme Protocol accepts a score JSON or a text file of original lyrics. The owner pilot can use vocals when ACE Step is available. The browser engine only makes instrumentals.",
         "Space plays or pauses. J moves backward, K stops and L moves forward. S splits at the playhead. Delete or Backspace removes the selection.",
         "Click outside a text field first. On mobile use the playback controls and the toolbar below the picture.",
       ],

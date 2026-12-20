@@ -1319,3 +1319,7 @@ body:has(.takes-room[open]) { overflow: hidden; }
 .studio .makeMusic {display:inline-flex;align-items:center;gap:7px;border:0;color:var(--cyan);background:transparent;white-space:nowrap;font:650 13px var(--font-ui);padding:3px 0}
 .studio .strip .clip[aria-pressed=true] {outline:2px solid var(--cyan);outline-offset:-2px}
 .studio .composer button:focus-visible,.studio .makeMusic:focus-visible {outline:2px solid #ffdb97}
+.studio .composer :is(textarea,select) {width:100%;max-width:100%;min-width:0;padding:11px;background:#080f21;color:white;border:1px solid #415677;border-radius:8px;font:500 16px/1.4 var(--font-ui);box-sizing:border-box}
+.studio .composer textarea {resize:vertical}
+.studio .composer .scoreChoices {display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.studio .composer .scoreChoices button:not(.btn){font-size:14px;padding:10px}
