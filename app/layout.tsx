@@ -4,7 +4,7 @@ import "@fontsource/ibm-plex-mono/latin-600.css";
 import "./globals.css";
 
 export const metadata = {
-  title: "HearthCut | DollarGIF Studio",
+  title: "DollarGIF Studio | Free video cuts, GIFs and covers",
   icons: { apple: "/brand/dollargif/apple-icon.png" },
   description: "Cut a reel, retake a beat and finish a loop in your browser.",
 };

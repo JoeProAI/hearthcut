@@ -661,3 +661,58 @@
 .myRenders summary{cursor:pointer}
 .myRenders>div{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;color:#fff;border-bottom:1px solid #344365;padding:10px 0}
 .myRenders a{color:var(--ice)}
+
+/* The first decision is a clip or an example. */
+.welcome {
+  --line-soft:#304261;
+  --surface:#101b33;
+  --space:clamp(32px,5.2vw,78px);
+  --tile:12px;
+}
+.welcome header .walletLine {width:auto;margin:0;padding:0}
+.welcome .walletLine .account{padding:8px 14px;background:#101b33;color:white}
+.welcome .first-cut{padding:var(--space) 0;grid-template-columns: .9fr 1.1fr;gap:4%}
+.welcome .invitation h1{font-size:clamp(46px,4.45vw,68px);line-height:1.04;margin:20px 0}
+.welcome .invitation p{font-size:18px;line-height:1.54;max-width:435px}
+.welcome .invitation [role=alert]{color:#ffc896;font-size:14px}
+.start-actions{margin-top:26px}
+.example{min-width:0}
+.sampleTitle,.welcome .sampleTitle button,.proof button>span:last-child{display:flex;align-items:center;justify-content:space-between}
+.sampleTitle{margin-bottom:13px;font-size:16px}
+.welcome .sampleTitle button{font-size:14px;color:var(--ice);min-height:32px;gap:6px}
+.proof{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.welcome .proof button{display:block;overflow:hidden;text-align:left;border:1px solid var(--line-soft);border-radius:var(--tile);background:var(--surface)}
+.proofImage{display:grid;place-items:center;background:#030615;aspect-ratio:2.35;overflow:hidden;position:relative;color:var(--dim);font-size:13px}
+.proof canvas{width:100%;height:100%;position:absolute;inset:0;object-fit:cover}
+.proof button:nth-child(4) canvas{object-fit:contain;background:linear-gradient(115deg,#192338,#040817)}
+.proof button:nth-child(n+5) canvas{object-position:bottom}
+.proof button>span:last-child{padding:8px 12px;font-size:14px;font-weight:650}
+.proof svg{color:var(--ice)}
+.welcome .proof button:is(:hover,:focus-visible){border-color:var(--ice);background:#193559}
+.example small{display:block;color:var(--dim);font-size:13px;margin-top:12px}
+.welcome main .freeStrip{width:100%;margin:0;border-top:1px solid var(--line-soft)}
+.welcome .costs{border:0}
+@media(min-width:881px){
+  .welcome .first-cut{padding:clamp(38px,6vh,75px) 0}
+}
+@media(max-width:880px){
+  .welcome .first-cut{padding:32px 0;gap:28px}
+  .welcome .invitation h1{font-size:clamp(34px,10.3vw,60px);margin:13px 0}
+  .welcome .invitation p{font-size:16px;line-height:1.45}
+  .welcome .eyebrow{font-size:13px}
+  .welcome .start-actions{margin-top:18px}
+  .welcome .start-actions button{font-size:14px;min-height:46px}
+  .welcome .walletLine .account{padding:7px 10px;font-size:13px}
+  .welcome header>div{gap:12px}
+  .sampleTitle{margin-bottom:7px;font-size:15px}
+  .proof{gap:8px}
+  .proofImage{aspect-ratio:1.88}
+  .proof button>span:last-child{font-size:13px;padding:7px 9px}
+}
+@media(max-width:570px){.welcome .editorLink{display:none}}
+.shortcuts{padding:32px 0 8px}
+.shortcuts>div{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.welcome .shortcuts button{border:1px solid var(--line-soft);padding:13px 16px;flex:auto;justify-content:space-between;border-radius:9px;background:var(--surface);font-weight:650;font-size:15px}
+.shortcuts svg{color:var(--ice)}
+.welcome .shortcuts button:hover{border-color:var(--ice)}
+@media(max-width:560px){.welcome .cost-title{align-items:flex-start;flex-direction:column;gap:10px}.welcome .shortcuts button{font-size:14px;padding:12px}}

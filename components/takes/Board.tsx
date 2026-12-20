@@ -93,7 +93,9 @@ function Tile({
   }, [f, look, index, plan, active, offset]);
   return <canvas aria-label={plan.name + " preview"} ref={ref} />;
 }
-export default function Board({ initialFile, onExit, exitLabel = "Editor", transferLabel, transfer }: {
+export default function Board({ initialChoice, initialFrames, initialFile, onExit, exitLabel = "Editor", transferLabel, transfer }: {
+  initialChoice?: number;
+  initialFrames?: Frame[];
   initialFile?: File;
   exitLabel?: string;
   onExit?: () => void;
@@ -137,7 +139,7 @@ export default function Board({ initialFile, onExit, exitLabel = "Editor", trans
     if (scroll && matchMedia("(max-width:950px)").matches)
       panel.current?.scrollIntoView({ block: "start", behavior: "smooth" });
   }
-  async function analyze(file?: File, settings = style) {
+  async function analyze(file?: File, settings = style, cached?: Frame[], choice?:number) {
     const turn = ++version.current;
     const t = performance.now();
     let url = "";
@@ -152,6 +154,8 @@ export default function Board({ initialFile, onExit, exitLabel = "Editor", trans
         f = await sample(url, file, (p) => {
           if (turn === version.current) load("Scanning " + Math.round(p * 100) + "%");
         });
+      } else if(cached) {
+        f=cached;
       } else {
         const embedded = (window as Window & { footage?: string[] }).footage;
         for (let i = 0; i < 4; i++) {
@@ -184,7 +188,7 @@ export default function Board({ initialFile, onExit, exitLabel = "Editor", trans
         accent: settings.accent,
         ...(!file ? { title: "Last light", caption: "One last wave before the sun goes down" } : {}),
       });
-      select(settings.winner);
+      select(choice ?? settings.winner);
       type("");
       tag(applied);
       if (settings.formula && !applied) say("This direction does not fit the clip. Showing the default cut.");
@@ -204,7 +208,7 @@ export default function Board({ initialFile, onExit, exitLabel = "Editor", trans
       saved = parseStyle(localStorage.getItem(key) || "null");
     } catch {}
     change(saved);
-    void analyze(initialFile, saved);
+    void analyze(initialFile, saved, initialFrames, initialChoice);
     // The practice reel loads once. Changing a preference must not discard edits.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -231,6 +235,20 @@ export default function Board({ initialFile, onExit, exitLabel = "Editor", trans
       return say("Keep a reply loop between 2 and 5 seconds.");
     replace({ ...plan, beats: edits });
     focus(beat);
+  }
+  async function downloadPreview() {
+    load("Saving your cut…");
+    play(false);
+    try {
+      const {previewVideo}=await import("./video");
+      const {blob,ext}=await previewVideo(frames,plan,selected,look);
+      save(blob,plan.name.replaceAll(" ","_")+"."+ext);
+      say("Saved the silent "+ext.toUpperCase()+" preview with your edits.");
+    } catch {
+      say("Video encoding failed in this browser. Try Download GIF instead.");
+    } finally {
+      load("");
+    }
   }
   async function exportTake() {
     const c = document.createElement("canvas");
@@ -325,7 +343,7 @@ export default function Board({ initialFile, onExit, exitLabel = "Editor", trans
               </div>
             </div>
             <p style={{color:"#c5c7d2",lineHeight:1.5,margin:"8px 0 16px"}}>
-              {transfer && sourceFile ? "Pick a cut for a silent GIF or continue to video export with your original audio. Pick Poster for a PNG." : "Pick a cut to download a silent GIF. Choose Poster to save a PNG. Both are free."}
+              {transfer && sourceFile ? "Download any cut as a silent video or GIF. For original audio, move the timing to the editor. Poster saves as PNG." : "Pick a cut to save a silent video or GIF. Choose Poster for a PNG. All downloads are free."}
             </p>
             <div className="tiles">
               {plans.map((p, i) => {
@@ -450,9 +468,15 @@ export default function Board({ initialFile, onExit, exitLabel = "Editor", trans
                 </button>
               )}
             </div>
+            {selected !== 5 && <>
+              <button className="save" disabled={!!loading} onClick={()=>void downloadPreview()}>
+                <Download size={16}/> Download preview video · Free
+              </button>
+              <small>Silent MP4 or WebM · Keeps framing, effects and captions</small>
+            </>}
             {transfer && sourceFile && selected !== 5 && (
               <>
-                <button className="save" disabled={!!loading} onClick={async () => {
+                <button className="secondary-export" disabled={!!loading} onClick={async () => {
                   load("Opening timeline…");
                   try { await transfer(sourceFile, plan.beats); }
                   catch { say("Could not open the cut. Your preview is still here."); }
