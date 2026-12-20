@@ -887,9 +887,6 @@
     font-size: 10px;
     margin: 0 4px 4px;
   }
-  .studio .credits-drawer {
-    bottom: 78px;
-  }
 }
 @media (max-width: 480px) {
   .sign-actions .btn-ghost {
@@ -1217,10 +1214,96 @@ body:has(.takes-room[open]) { overflow: hidden; }
 .studio .docs-entry:hover { color:#102aff; }
 .studio .guide-link,.studio .funding a { color:var(--cyan); font:600 13px var(--font-ui); text-decoration: none; }
 .studio .guide-link:hover,.studio .funding a:hover { text-decoration:underline; }
-.studio .studio-source, .studio .funding, .studio .price-guide, .studio .price-guide div { display:grid; gap:7px; }
-.studio .funding,.studio .price-guide div { padding:13px; background:#111a32; border:1px solid #2a395c; border-radius:9px; font:600 15px/1.35 var(--font-ui); }
-.studio .price-guide div span,.studio .funding small { font:450 14px/1.42 var(--font-ui); color:#ced7ed; }
-.studio .price-guide div:first-child strong { color:var(--cyan); }
-.studio .credits-drawer { width:min(420px, calc(100vw - 24px)); }
+.studio .studio-source, .studio .funding { display:grid; gap:7px; }
+.studio .funding { padding:13px; background:#111a32; border:1px solid #2a395c; border-radius:9px; font:600 15px/1.35 var(--font-ui); }
+.studio .funding small { font:450 14px/1.42 var(--font-ui); color:#ced7ed; }
+
 @media(max-width:1024px){ .studio .docs-entry span {display:none;} }
 @media(max-width:480px){ .studio .docs-entry {padding:4px;} .studio .sign-actions {gap:4px;} .studio .sign:has(.account) .flaps {display:none;} .studio .sign:has(.account){grid-template-columns:auto 1fr;} }
+
+/* Only the body scrolls. Both exits stay in the visual viewport. */
+.studio .credit-sheet {
+  --rim: #303e60;
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  padding: 0;
+  width: min(448px, calc(100vw - 24px));
+  max-width: none;
+  max-height: min(760px, calc(100dvh - 36px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+  overflow: hidden;
+  background: var(--deck);
+  color: var(--ink);
+  border: 1px solid var(--rim);
+  border-radius: 18px;
+  box-shadow: 0 22px 80px #0009;
+  font: 500 15px/1.45 "Instrument Sans Variable", sans-serif;
+}
+.studio .credit-sheet[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0,1fr) auto;
+}
+.credit-sheet::backdrop { background: rgb(2 5 17 / 78%); }
+.credit-sheet > header, .credit-sheet > footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  background: #10172b;
+}
+.credit-sheet > header { border-bottom: 1px solid var(--rim); }
+.studio .credit-sheet h2 {
+  margin: 0;
+  font: 780 27px/1.12 "Big Shoulders Variable", sans-serif;
+  letter-spacing: normal;
+}
+.credit-sheet > footer { border-top: 1px solid var(--rim); }
+.credit-sheet > :is(header,footer) button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 12px;
+  font-size: 14px;
+  font-weight: 700;
+  border: 1px solid #475879;
+  border-radius: 9px;
+}
+.studio .credit-sheet > footer button {
+  width: 100%;
+  background: var(--cyan);
+  border: none;
+  color: #061126;
+}
+.credit-sheet > footer button:hover { filter: brightness(1.08); }
+.credit-scroll {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: #526383 transparent;
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+.credit-scroll h3, .credit-scroll p { margin: 0; }
+.credit-scroll h3 { display:flex; gap:6px; align-items:center; font-size:15px; margin-bottom:5px; }
+.credit-scroll p { color: #c6d2eb; font-size: 14px; }
+.credit-balance {
+  background: #13263c;
+  border: 1px solid #2d5268;
+  border-radius: 11px;
+  padding: 14px;
+}
+.credit-balance strong { display:block; color:var(--cyan); font-size:18px; margin-bottom:4px; }
+.credit-lines section { padding:11px 0; border-bottom:1px solid var(--line); }
+.credit-lines svg, .credit-lines a { color:var(--cyan); }
+.credit-lines a { display:inline-flex;align-items:center;gap:5px;min-height:44px;font-size:14px; }
+.credit-scroll .pack-list:empty { display:none; }
+.credit-options { margin-bottom:14px; }
+.credit-options summary { cursor:pointer; padding:12px 0; border-block:1px solid var(--line); }
+.credit-options textarea { max-width:100%; width:100%; font-size:16px; }
+.credit-scroll .ledger { margin-top:8px; }
+.credit-scroll .ledger li { font-size:14px; gap:12px; }
+@media (max-height:450px) {
+  .credit-sheet > :is(header,footer) { padding-block:5px; }
+}

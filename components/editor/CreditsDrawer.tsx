@@ -1,11 +1,29 @@
 "use client";
 
+import { useEffect, useRef } from "react";
+import { ArrowLeft, ArrowUpRight, Check, X } from "lucide-react";
 import { CREDIT_PACKS } from "@/lib/billing";
 
 import type { EditorController } from "./use-editor";
 
 export function CreditsDrawer({ api }: { api: EditorController }) {
-  if (!api.creditsOpen) return null;
+  const modal = useRef<HTMLDialogElement>(null);
+  const outside = useRef(false);
+  const { creditsOpen, setCreditsOpen } = api;
+
+  useEffect(() => {
+    const dialog = modal.current;
+    if (!creditsOpen || !dialog) return;
+    const previous = document.documentElement.style.overflow;
+    dialog.showModal();
+    document.documentElement.style.overflow = "hidden";
+    return () => {
+      document.documentElement.style.overflow = previous;
+      dialog.close();
+    };
+  }, [creditsOpen]);
+
+  if (!creditsOpen) return null;
   const view = api.creditView;
   const freeLeft = view?.starterCredits ?? 0;
   const credits = view?.credits ?? 0;
@@ -13,143 +31,193 @@ export function CreditsDrawer({ api }: { api: EditorController }) {
   const packs = view?.packs ?? CREDIT_PACKS;
 
   return (
-    <aside className="credits-drawer" role="dialog" aria-label="Credits and packs">
-      <header className="panel-title">
-        <span>CREDITS & PACKS</span>
-        <button type="button" className="btn btn-ghost" onClick={() => api.setCreditsOpen(false)}>
-          CLOSE
+    <dialog
+      ref={modal}
+      className="credit-sheet"
+      closedby="any"
+      aria-labelledby="credit-heading"
+      onClose={(event) => {
+        // A development remount can deliver a queued close after reopening.
+        if (!event.currentTarget.open) setCreditsOpen(false);
+      }}
+      // Touch browsers can retarget a tap just outside the sheet to a nearby
+      // control. Check the original pointer coordinates before click dispatch.
+      onPointerDownCapture={(event) => {
+        const box = event.currentTarget.getBoundingClientRect();
+        const { clientX: x, clientY: y } = event;
+        outside.current = x < box.left || x > box.right || y < box.top || y > box.bottom;
+      }}
+      onPointerCancel={() => {
+        outside.current = false;
+      }}
+      onClickCapture={(event) => {
+        if (outside.current && event.detail !== 0) {
+          event.preventDefault();
+          event.stopPropagation();
+          event.currentTarget.close();
+        }
+        outside.current = false;
+      }}
+    >
+      <header>
+        <h2 id="credit-heading">Credits and packs</h2>
+        <button type="button" aria-label="Close credits" onClick={() => modal.current?.close()}>
+          Close <X size={18} aria-hidden="true" />
         </button>
       </header>
-      <p className="credits-kicker">
-        {view?.owner
-          ? "OWNER ACCESS · 0 CREDITS"
-          : view
-            ? freeLeft + " STARTER · " + credits + " PAID"
-            : "START FREE · NO KEY REQUIRED"}
-      </p>
-      <div className="price-guide">
-        <div>
-          <strong>Free on this device</strong>
-          <span>Six Takes, timeline editing, GIF, MP4 and WebM exports. No sign in.</span>
-        </div>
-        <div>
-          <strong>10 starter credits at sign in</strong>
-          <span>
-            Smooth for 1, edit a 720p shot for 2 or upscale for 4. Try two edits, two smooths and one upscale.
-          </span>
-        </div>
-        <div>
-          <strong>{view?.owner ? "Covered by Studio" : "Paid Studio credits"}</strong>
-          <span>
+      <div className="credit-scroll" tabIndex={0} role="region" aria-label="Credit details">
+        <section className="credit-balance">
+          <strong>
             {view?.owner
-              ? "Your verified account can use Studio generation and GPU shots without spending your balance."
-              : "Muse video costs 1 per output or input second. Images cost 1 per group of up to 5. Paid credits also cover extra shot edits."}
-          </span>
+              ? "Owner access"
+              : view
+                ? freeLeft + " starter · " + credits + " paid"
+                : "Start for free"}
+          </strong>
+          <p>
+            {view?.owner
+              ? "Eligible renders use the team allowance, so you keep your credits."
+              : view
+                ? "Browser edits never use your credits."
+                : "Get 10 starter credits when you verify your email."}
+          </p>
+        </section>
+        <div className="credit-lines">
+          <section>
+            <h3>
+              <Check size={16} />
+              Free without signing in
+            </h3>
+            <p>Trim clips, add captions and save videos, GIFs or covers for free.</p>
+          </section>
+          {!view?.owner && (
+            <section>
+              <h3>What starter credits cover</h3>
+              <p>When available, smoothing costs 1 credit, a 720p shot costs 2 and upscaling costs 4.</p>
+            </section>
+          )}
+          <section>
+            <h3>Using your own key</h3>
+            <p>Meta or OpenRouter bills you directly. Studio takes no credits.</p>
+          </section>
+          {!view?.owner && (
+            <section>
+              <h3>Paid Studio credits</h3>
+              <p>
+                Hosted Muse costs 1 credit per second of input and output video or per group of up to 5
+                images.
+              </p>
+            </section>
+          )}
+          <a href="/docs/credits" target="_blank" rel="noreferrer">
+            See credit examples and limits <ArrowUpRight size={16} aria-hidden="true" />
+          </a>
         </div>
-        <div>
-          <strong>Optional personal key</strong>
-          <span>
-            Choose Meta or OpenRouter instead. Your provider bills you directly. Studio charges 0 credits.
-          </span>
+        {!view?.owner && (view?.stripe || view?.simulated) && (
+          <p className="bin-note">One time packs · No subscription</p>
+        )}
+        <div className="pack-list">
+          {!view?.owner &&
+            (view?.stripe || view?.simulated) &&
+            packs.map((pack) => (
+              <button
+                key={pack.id}
+                type="button"
+                className="pack-card"
+                onClick={() => void api.buyPack(pack.id)}
+                disabled={api.busy !== null || (!view?.stripe && !view?.simulated)}
+              >
+                <strong>{pack.name}</strong>
+                <em>${pack.priceUsd}</em>
+                <span>
+                  {pack.credits} CR · {Math.floor(pack.credits / 2)} standard 720p shots
+                </span>
+                <small>{Math.floor(pack.credits / 5)} five second Muse videos without video references</small>
+              </button>
+            ))}
         </div>
-        <a className="guide-link" href="/docs/credits" target="_blank" rel="noreferrer">
-          See examples and limits ↗
-        </a>
-      </div>
-      {!view?.owner && (
-        <p className="bin-note">
-          One time packs · No subscription.{" "}
-          {!view?.stripe && !view?.simulated ? "Purchases unavailable in this session." : ""}
-        </p>
-      )}
-      <div className="pack-list">
-        {!view?.owner &&
-          packs.map((pack) => (
+        {api.testCheckout ? (
+          <div className="test-checkout">
+            <strong>TEST CHECKOUT</strong>
+            <span>
+              {api.testCheckout.packName} · ${api.testCheckout.priceUsd} · {api.testCheckout.credits} CR
+            </span>
             <button
-              key={pack.id}
               type="button"
-              className="pack-card"
-              onClick={() => void api.buyPack(pack.id)}
+              className="btn btn-rec"
+              onClick={() => void api.confirmTestPack()}
               disabled={api.busy !== null || (!view?.stripe && !view?.simulated)}
             >
-              <strong>{pack.name}</strong>
-              <em>${pack.priceUsd}</em>
-              <span>
-                {pack.credits} CR · {Math.floor(pack.credits / 2)} standard 720p shots
-              </span>
-              <small>{Math.floor(pack.credits / 5)} five second Muse videos without video references</small>
+              CONFIRM TEST PAYMENT
             </button>
-          ))}
+          </div>
+        ) : null}
+        <details className="credit-options">
+          <summary>Advanced render settings</summary>
+          <div className="unlocks">
+            <label className="model-option">
+              <input
+                type="checkbox"
+                checked={api.delivery === "2160"}
+                disabled={!entitlements?.fourK}
+                onChange={(event) => api.setDelivery(event.target.checked ? "2160" : "1080")}
+              />
+              <span>
+                <strong>4K CLOUD DELIVERY</strong>
+                <small>{entitlements?.fourK ? "Pack unlocked." : "Needs any credit pack."}</small>
+              </span>
+            </label>
+            <label className="model-option">
+              <input
+                type="checkbox"
+                checked={api.batchJob}
+                disabled={!entitlements?.batchQueue}
+                onChange={(event) => api.setBatchJob(event.target.checked)}
+              />
+              <span>
+                <strong>BATCH QUEUE</strong>
+                <small>
+                  {entitlements?.priority
+                    ? "Priority queue."
+                    : entitlements?.batchQueue
+                      ? "Studio queue."
+                      : "Needs a Studio or Batch pack."}
+                </small>
+              </span>
+            </label>
+            <label className="field">
+              <span>CUSTOM COMFY JSON</span>
+              <textarea
+                value={api.comfyImport}
+                disabled={!entitlements?.comfyImport}
+                onChange={(event) => api.setComfyImport(event.target.value)}
+                placeholder={
+                  entitlements?.comfyImport ? "Paste a ComfyUI prompt" : "Batch pack unlocks import"
+                }
+                rows={4}
+              />
+            </label>
+          </div>
+        </details>
+        {view && view.ledger.length > 0 ? (
+          <section>
+            <h3>Recent activity</h3>
+            <ul className="ledger">
+              {view.ledger.slice(0, 6).map((entry) => (
+                <li key={entry.id}>
+                  <span>{entry.note}</span>
+                  <em>{entry.credits > 0 ? `+${entry.credits}` : entry.credits}</em>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
       </div>
-      {api.testCheckout ? (
-        <div className="test-checkout">
-          <strong>TEST CHECKOUT</strong>
-          <span>
-            {api.testCheckout.packName} · ${api.testCheckout.priceUsd} · {api.testCheckout.credits} CR
-          </span>
-          <button
-            type="button"
-            className="btn btn-rec"
-            onClick={() => void api.confirmTestPack()}
-            disabled={api.busy !== null || (!view?.stripe && !view?.simulated)}
-          >
-            CONFIRM TEST PAYMENT
-          </button>
-        </div>
-      ) : null}
-      <div className="unlocks">
-        <span>BAY UNLOCKS</span>
-        <label className="model-option">
-          <input
-            type="checkbox"
-            checked={api.delivery === "2160"}
-            disabled={!entitlements?.fourK}
-            onChange={(event) => api.setDelivery(event.target.checked ? "2160" : "1080")}
-          />
-          <span>
-            <strong>4K CLOUD DELIVERY</strong>
-            <small>{entitlements?.fourK ? "Pack unlocked." : "Needs any credit pack."}</small>
-          </span>
-        </label>
-        <label className="model-option">
-          <input
-            type="checkbox"
-            checked={api.batchJob}
-            disabled={!entitlements?.batchQueue}
-            onChange={(event) => api.setBatchJob(event.target.checked)}
-          />
-          <span>
-            <strong>BATCH QUEUE</strong>
-            <small>
-              {entitlements?.priority
-                ? "Priority queue."
-                : entitlements?.batchQueue
-                  ? "Studio queue."
-                  : "Needs a Studio or Batch pack."}
-            </small>
-          </span>
-        </label>
-        <label className="field">
-          <span>CUSTOM COMFY JSON</span>
-          <textarea
-            value={api.comfyImport}
-            disabled={!entitlements?.comfyImport}
-            onChange={(event) => api.setComfyImport(event.target.value)}
-            placeholder={entitlements?.comfyImport ? "Paste a ComfyUI prompt" : "Batch pack unlocks import"}
-            rows={4}
-          />
-        </label>
-      </div>
-      {view && view.ledger.length > 0 ? (
-        <ul className="ledger">
-          {view.ledger.slice(0, 6).map((entry) => (
-            <li key={entry.id}>
-              <span>{entry.note}</span>
-              <em>{entry.credits > 0 ? `+${entry.credits}` : entry.credits}</em>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </aside>
+      <footer>
+        <button type="button" onClick={() => modal.current?.close()}>
+          <ArrowLeft size={18} aria-hidden="true" /> Back to editor
+        </button>
+      </footer>
+    </dialog>
   );
 }
