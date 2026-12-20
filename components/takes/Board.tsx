@@ -121,6 +121,26 @@ export default function Board({ initialChoice, initialFrames, initialFile, onExi
     [formula, tag] = useState(""),
     [sampleMode, demo] = useState(true),
     [elapsed, measure] = useState(0);
+  const [library, setLibrary] = useState("");
+  const [presets, setPresets] = useState<{name:string; style:Style}[]>([]);
+  const [presetName, setPresetName] = useState("");
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    setLibrary("");
+    setPresets([]);
+    setPresetName("");
+    fetch("/api/credits", { cache:"no-store" }).then(r=>r.ok?r.json():null).then(account=>{
+      if(!active || !(account?.owner || ["creator","pro"].includes(account?.allowance?.plan))) return;
+      const scope = key + ".library." + account.workspaceId;
+      const rows = JSON.parse(localStorage.getItem(scope) || "[]");
+      setPresets(rows.map((row:{name:string;style:Style})=>({
+        name:String(row.name),style:parseStyle(JSON.stringify(row.style))
+      })));
+      setLibrary(scope);
+    }).catch(()=>{});
+    return ()=>{ active=false; };
+  },[open]);
   const input = useRef<HTMLInputElement>(null),
     panel = useRef<HTMLElement>(null),
     started = useRef(false),
@@ -638,6 +658,25 @@ export default function Board({ initialChoice, initialFrames, initialFile, onExi
               Save the format, pacing, shape, caption color and last direction on this device. Your footage
               and words stay out of the preset.
             </p>
+            {library && <>
+              <label>Save a named style
+                <input placeholder="Friday highlights" maxLength={48} value={presetName} onChange={e=>setPresetName(e.target.value)} />
+              </label>
+              {presets.map(row=><div className="row" key={row.name}>
+                <button onClick={()=>{
+                  change(row.style);
+                  show(false);
+                  say(row.name+" will apply to the next clip you add.");
+                }}>{row.name} · Use on next clip</button>
+                <button aria-label={"Delete "+row.name} onClick={()=>{
+                  try {
+                    const next=presets.filter(p=>p.name!==row.name);
+                    localStorage.setItem(library,JSON.stringify(next));
+                    setPresets(next);
+                  } catch {say("Could not delete the style on this device.");}
+                }}>Delete</button>
+              </div>)}
+            </>}
             <label>
               Montage pacing
               <select value={style.pace} onChange={(e) => change({ ...style, pace: +e.target.value })}>
@@ -670,6 +709,12 @@ export default function Board({ initialChoice, initialFrames, initialFile, onExi
               onClick={() => {
                 show(false);
                 try {
+                  if(library && presetName.trim()){
+                    const name=presetName.trim();
+                    const next=[{name,style:settings},...presets.filter(p=>p.name!==name)];
+                    localStorage.setItem(library,JSON.stringify(next));
+                    setPresets(next);
+                  }
                   localStorage.setItem(key, JSON.stringify(settings));
                   change(settings);
                   say("Saved for your next clip.");
@@ -679,7 +724,7 @@ export default function Board({ initialChoice, initialFrames, initialFile, onExi
               }}
             >
               <Bookmark />
-              Save {plan.name} as my favorite
+              {library && presetName.trim() ? "Save style and set as favorite" : "Save "+plan.name+" as my favorite"}
             </button>
             <button
               onClick={() =>

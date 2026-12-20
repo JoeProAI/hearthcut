@@ -114,7 +114,7 @@ export async function POST(r: Request) {
   const debit = w.owner
     ? await reserveOwnerRun(w, id, action, spec.quote.credits, expected)
     : creation && expected===0 ? await commitGeneration(w.id,still?"images":"videos",id,crewIp)
-    : await commitLiveJob(w.id, spec.quote, id, expected, crewIp);
+    : await commitLiveJob(w.id, spec.quote, id, expected, crewIp ?? undefined);
   if (!debit.ok) return fail(debit.error, debit.limited ? 429 : 402);
   const workspace = w.id,
     mark = debit.watermark;

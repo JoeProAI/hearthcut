@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { UserRound, X } from "lucide-react";
 import type { FirebaseOptions } from "firebase/app";
 
@@ -19,10 +19,10 @@ export function Session() {
     [message, say] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   const login = useRef<ReturnType<typeof browserAuth> | null>(null);
-  function open() {
+  const open = useCallback(() => {
     if (state.firebase && !state.signedIn) login.current = browserAuth(state.firebase);
     dialog.current?.showModal();
-  }
+  }, [state]);
   useEffect(() => {
     fetch("/api/session", { cache: "no-store" })
       .then((r) => r.json())
@@ -35,7 +35,7 @@ export function Session() {
     }
     window.addEventListener("studio-sign-in", show);
     return () => window.removeEventListener("studio-sign-in", show);
-  }, [state]);
+  }, [state, open]);
   if (!state.firebase) return null;
   async function submit(kind: "google" | "email" | "reset") {
     if (busy) return;
