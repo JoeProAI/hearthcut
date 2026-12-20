@@ -53,7 +53,7 @@ const tabs = [
 export function Editor() {
   const api = useEditor();
   const [intro, setIntro] = useState(true);
-  const [destination, setDestination] = useState<"editor"|"key"|"video"|"ltx"|"export">("editor");
+  const [destination, setDestination] = useState<"editor"|"key"|"keyImage"|"image"|"video"|"ltx"|"export">("editor");
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     if (params.has("checkout") || params.get("editor") === "1") setIntro(false);
@@ -236,8 +236,8 @@ export function Editor() {
         <aside className="rightside" ref={side} hidden={focus}>
           <div className="pane" hidden={panel !== 0}>
             <ShotPanel key={destination} api={api} open={open} active={!intro && panel === 0}
-              personalKey={destination === "key"}
-              initialMode={destination === "key" ? "video" : destination === "ltx" || destination === "video" ? destination : undefined} />
+              personalKey={destination === "key" || destination === "keyImage"}
+              initialMode={destination === "keyImage" || destination === "image" ? "image" : destination === "key" ? "video" : destination === "ltx" || destination === "video" ? destination : undefined} />
           </div>
           <div className="pane" hidden={panel !== 1}>
             <MediaBin api={api} />

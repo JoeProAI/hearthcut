@@ -70,7 +70,7 @@ export function Example({ open }: { open: (index: number, frames?: Frame[]) => v
   return (
     <div className="example">
       <div className="sampleTitle">
-        <strong>One 12s clip · Six results</strong>
+        <strong>Six Takes · One clip, five cuts and a cover</strong>
         {data && (
           <button onClick={() => toggle(!playing)}>
             {playing ? <Pause size={14} /> : <Play size={14} />} {playing ? "Pause" : "Play all"}

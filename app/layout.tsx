@@ -4,9 +4,9 @@ import "@fontsource/ibm-plex-mono/latin-600.css";
 import "./globals.css";
 
 export const metadata = {
-  title: "DollarGIF Studio | Free video cuts, GIFs and covers",
+  title: "DollarGIF Studio | Video editor, GIF maker and AI images",
   icons: { apple: "/brand/dollargif/apple-icon.png" },
-  description: "Cut a reel, retake a beat and finish a loop in your browser.",
+  description: "Edit clips, add captions and export GIFs for free. Generate images and videos from prompts with Muse.",
 };
 export const viewport = { themeColor: "#03040a" };
 export default function RootLayout({ children }: { children: React.ReactNode }) {

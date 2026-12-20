@@ -711,7 +711,7 @@
 }
 @media(max-width:570px){.welcome .editorLink{display:none}}
 .shortcuts{padding:32px 0 8px}
-.shortcuts>div{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.shortcuts>.toolChoices{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
 .welcome .shortcuts button{border:1px solid var(--line-soft);padding:13px 16px;flex:auto;justify-content:space-between;border-radius:9px;background:var(--surface);font-weight:650;font-size:15px}
 .shortcuts svg{color:var(--ice)}
 .welcome .shortcuts button:hover{border-color:var(--ice)}
@@ -732,3 +732,24 @@
 .planner p {grid-column:1/-1;color:var(--dim);font-size:14px}
 @media(max-width:950px){.planGrid{grid-template-columns:repeat(2,minmax(0,1fr))}.planGrid article{padding:14px}.planner{grid-template-columns:1fr auto}.planner label{grid-column:1/-1}}
 @media(max-width:540px){.planGrid{gap:8px}.planGrid article{font-size:14px;padding:12px;gap:8px}.planGrid b{font-size:33px}.planGrid small{font-size:13px}.planGrid p{max-width:94px}.planGrid em{display:block;line-height:1}.welcome .plans h2{font-size:30px}}
+.welcome .quickEntry {display:flex;gap:20px;flex-wrap:wrap;margin:16px 0 6px}
+.welcome .quickEntry button {font-size:14px;color:var(--ice);min-height:36px;font-weight:650}
+.welcome .creationOptions {display:grid;gap:6px;margin-top:12px}
+.welcome .creationOptions button {padding:12px 15px;text-align:left;justify-content:space-between;background:var(--surface);border:1px solid var(--line-soft);border-radius:10px;font-weight:650}
+.welcome .creationOptions small {display:block;margin:3px 0 0;color:var(--dim);font-size:13px;font-weight:500}
+.welcome .shortcuts .generateChoice,.welcome .generateChoice[aria-expanded=true],.welcome .creationOptions button:hover {border-color:var(--ice);color:var(--ice)}
+.welcome .shortcuts .dailyCut {width:100%;display:flex;flex-wrap:wrap;text-align:left;margin-top:15px;gap:8px 18px;justify-content:flex-start;background:transparent}
+.dailyCut strong,.dailyCut b {color:var(--ice)}
+.dailyCut b {display:inline-flex;align-items:center;gap:8px;margin-left:auto}
+.welcome .start-actions {flex-wrap:wrap}
+.welcome .start-actions button {flex:1 1 auto;justify-content:center;padding-inline:12px;white-space:nowrap}
+@media(min-width:881px){.shortcuts .creationOptions{grid-template-columns:1fr 1fr}}
+@media(max-width:520px){
+  .welcome .toolChoices {display:grid;grid-template-columns:1fr 1fr}
+  .welcome .toolChoices button {padding:12px 9px;gap:4px;text-align:left}
+  .welcome .sampleTitle {font-size:13px;gap:12px}
+  .welcome .sampleTitle button {flex-shrink:0}
+  .welcome .start-actions button {padding-inline:8px}
+  .welcome .quickEntry {gap:12px}
+}
+@media(max-width:420px){.welcome header>div{gap:8px}.welcome .start-brand span{display:none}.welcome .generateChoice svg{display:none}}

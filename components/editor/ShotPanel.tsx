@@ -49,7 +49,7 @@ export function ShotPanel({
   personalKey = false,
 }: {
   personalKey?: boolean;
-  initialMode?: "video" | "ltx";
+  initialMode?: "video" | "image" | "ltx";
   active: boolean;
   api: EditorController;
   open: (panel: number) => void;

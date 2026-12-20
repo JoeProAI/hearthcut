@@ -21,8 +21,16 @@ export function StartHere({
   enter,
 }: {
   api: EditorController;
-  enter: (mode: "editor" | "key" | "video" | "ltx" | "export") => void;
+  enter: (mode: "editor" | "key" | "keyImage" | "image" | "video" | "ltx" | "export") => void;
 }) {
+  const [generator, reveal] = useState<"hero" | "tools" | null>(null);
+  const [day, setDay] = useState(0);
+  useEffect(() => {
+    const refresh = () => setDay(Math.floor(Date.now() / 86400000) % 6);
+    refresh();
+    document.addEventListener("visibilitychange", refresh);
+    return () => document.removeEventListener("visibilitychange", refresh);
+  }, []);
   const [mode, select] = useState<Mode>("edit");
   const [busy, lock] = useState(false);
   const [reference, setReference] = useState<File | null>(null);
@@ -64,6 +72,35 @@ export function StartHere({
     warn("");
     setExample(intent === undefined ? undefined : { index: intent });
     setClip(file);
+  }
+  function generate(place: "hero" | "tools") {
+    const expanded = generator === place;
+    return <button className="generateChoice" aria-expanded={expanded} aria-controls={expanded ? "creation-options" : undefined}
+      onClick={() => reveal(expanded ? null : place)}>
+      <WandSparkles size={17} /> Generate content
+    </button>;
+  }
+  function options(place: "hero" | "tools") {
+    if (generator !== place) return null;
+    return <div id="creation-options" className="creationOptions" role="group" aria-label="Generate content">
+      {(["image","video"] as const).map(kind => {
+        const image = kind === "image";
+        const ready = image ? info.createImage : info.createVideo;
+        const cost = ready ? (info.owner ? "Owner access" : "1 "+kind+" from your balance")
+          : info.hosted ? (info.owner ? "Owner access" : "Muse · Paid credits") : "Muse · Your key · Provider fees may apply";
+        return <button key={kind} disabled={busy} onClick={() => {
+          reveal(null);
+          if (ready) {
+            setReference(null);
+            select(kind);
+            window.scrollTo(0,0);
+          } else enter(info.hosted ? kind : image ? "keyImage" : "key");
+        }}>
+          <span>{image ? "Generate an image" : "Generate a video"}<small>{cost}</small></span>
+          <ArrowRight size={16}/>
+        </button>;
+      })}
+    </div>;
   }
   if (clip)
     return (
@@ -167,13 +204,13 @@ export function StartHere({
                 <Check size={15} /> Free editing · No sign in{!info.watermark && " · No watermark"}
               </div>
               <h1>
-                Turn one video into
+                Create videos,
                 <br />
-                <em>five cuts and a cover.</em>
+                <em>GIFs and images.</em>
               </h1>
               <p>
-                Choose a short video. Studio finds the action and builds your edits. Preview them side by
-                side, then save a video, GIF or cover for free.
+                Start with a prompt or your own footage. Find highlights, cut to music, add captions and
+                export a vertical reel, a reaction GIF or a cover.
               </p>
               <input
                 hidden
@@ -194,8 +231,13 @@ export function StartHere({
                   }}
                 >
                   <Upload size={18} />
-                  Choose my video
+                  Upload video
                 </button>
+                {generate("hero")}
+              </div>
+              {options("hero")}
+              <div className="quickEntry">
+                <button onClick={() => enter("editor")}><Film size={16} /> Open full editor</button>
                 <button
                   onClick={() => {
                     setExample(undefined);
@@ -206,7 +248,7 @@ export function StartHere({
                   Try a sample
                 </button>
               </div>
-              <small>2 to 30 seconds · Up to 150 MB · Edited on your device</small>
+              <small>Six Takes uploads · 2 to 30 seconds · Up to 150 MB</small>
               {error && <p role="alert">{error}</p>}
             </div>
             <Example
@@ -220,8 +262,9 @@ export function StartHere({
         <FreeStrip />
         {mode === "edit" && (
           <section className="shortcuts">
-            <h2>Know what you want?</h2>
-            <div>
+            <h2>What do you want to make?</h2>
+            <div className="toolChoices">
+              {generate("tools")}
               {(
                 [
                   ["Make a GIF", 2],
@@ -243,6 +286,15 @@ export function StartHere({
                 </button>
               ))}
             </div>
+            {options("tools")}
+            <button className="dailyCut" onClick={() => {
+              setExample({ index: day });
+              setClip("sample");
+            }}>
+              <strong>Today’s free challenge</strong>
+              <span>{["Open on the biggest moment.", "Build a montage in three beats.", "Loop a wave into a reaction GIF.", "Frame the coast for a vertical reel.", "Tell the story with the sound off.", "Design a cover in four words."][day]}</span>
+              <b>Try with sample <ArrowRight size={15}/></b>
+            </button>
           </section>
         )}
         <section className="costs" aria-label="Free and paid features">

@@ -16,9 +16,9 @@ export const guides: Guide[] = [
     sections: [
       [
         "Choose your starting point",
-        "Have a video? Select Choose a video · Free. Pick 2 to 30 seconds of video up to 150 MB. For a first run, try a short MP4 with one clear action and a reaction.",
-        "Just exploring? Choose Try the sample. Pacific Drift opens with six previews. Hover on desktop or tap a card and press Play. The sample is for practice.",
-        "Starting from a prompt? Select Create a video or Create an image. For video, you can add a JPG, PNG or WebP up to 10 MB as the first frame. Describe the scene, review your balance and choose Generate when available.",
+        "Have a video? Select Upload video. Pick 2 to 30 seconds of video up to 150 MB. For a first run, try a short MP4 with one clear action and a reaction.",
+        "Just exploring? Choose Try a sample. Pacific Drift opens with six previews. Hover on desktop or tap a card and press Play. The sample is for practice.",
+        "Starting from a prompt? Select Generate content, then Generate a video or Generate an image. Check the cost shown under each option. Muse with a personal key is billed by your provider. For video, you can add a JPG, PNG or WebP up to 10 MB as the first frame. Describe the scene, review your balance and choose Generate when available.",
       ],
       [
         "Choose a take",
