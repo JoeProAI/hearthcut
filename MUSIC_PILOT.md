@@ -13,3 +13,9 @@ After successful validation set STUDIO_ACE_VERIFIED=true and STUDIO_ACE_SAMPLE t
 ## Compare
 
 Use the same description and tempo in the Rhyme Protocol Beat Generator. Compare first downbeat, melodic development, artifacts, fit to the shot and ending. Rhyme Protocol can export its prompt or lyric results to a local JSON file. In Studio use Import from Rhyme Protocol and review before generation. This does not transfer API keys. Import uses the first 500 prompt characters, 1500 lyric characters and 60 seconds. Download desired versions before leaving the panel.
+
+## Directing a score
+
+The owner pilot opens in Section tags only. Choose Pacific Drift, Last train, After the storm or Night sprint. Each replaces the style description, tempo and cue sequence. Adjust the production brief and put one bracketed section cue on each line. The default sequence contracts for short clips. Editing the tags keeps them fixed until reset. Review before submitting. Nonempty tags go to the regular ACE lyrics input with forced instrumental mode off. No sung text is supplied, though the model can still produce voices. The timing accent is a prompt instruction on ACE, with no extra synthesized kick layered on the output.
+
+Force instrumental sends empty lyrics. Sing my lyrics uses a separate text buffer. The browser timing sketch remains a local rhythm guide. Import a finished song for a production mix.

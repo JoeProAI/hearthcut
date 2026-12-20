@@ -24,3 +24,31 @@ test("variations differ, the same seed reproduces a track, invalid length fails"
   assert.ok(make(10).some((x, i) => x !== alt[i]));
   assert.throws(() => compose(0, 61, 110, 10));
 });
+
+import { arrangement, musicRequest, soundtracks, tagsOnly } from "../lib/music-request";
+test("tagged scores carry section cues without lyric lines into ACE", () => {
+  for (const [i, s] of soundtracks.entries())
+    for (const seconds of [2, 6, 12, 48, 60]) {
+      const lyrics = arrangement(i, seconds);
+      assert.ok(tagsOnly(lyrics));
+      assert.equal(lyrics.split("\n").length, seconds < 6 ? 1 : seconds <= 15 ? 3 : 5);
+      assert.ok(s.style.length <= 500);
+      const job = musicRequest({ prompt: s.style, lyrics, bpm: s.bpm, seconds });
+      assert.equal(job?.lyrics, lyrics);
+    }
+});
+test("custom tags reject sung text and the forced instrumental flag", () => {
+  for (const bad of [
+    "",
+    "[]",
+    "[ ]",
+    "[Verse]\nSing this",
+    "[Instrumental]",
+    "[a][b]",
+    "[Drop",
+    "[a\nb]",
+    "[" + "a".repeat(1499) + "]",
+  ])
+    assert.equal(tagsOnly(bad), false);
+  assert.ok(tagsOnly("[Intro]\r\n\r\n[Drop - guitar]"));
+});

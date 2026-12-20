@@ -1,8 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { accent, analyzeVideo, direction } from "@/engine/direction";
+import { analyzeVideo, direction } from "@/engine/direction";
 import { rate, scores, scoreWave, type compose } from "@/engine/score";
-import { readRhyme } from "@/lib/music-request";
+import { arrangement, tagsOnly, soundtracks, readRhyme } from "@/lib/music-request";
 import { detectBeats } from "@/lib/beats";
 import type { EditorController } from "./use-editor";
 
@@ -22,7 +22,9 @@ export function Music({ api, done }: { api: EditorController; done: () => void }
   const [seconds, setSeconds] = useState(Math.min(60, duration));
   const [prompt, write] = useState(""),
     [lyrics, verse] = useState(""),
-    [vocal, sing] = useState(false);
+    [mode, setMode] = useState<"tags" | "vocal" | "instrumental">("tags"),
+    [customTags, setTags] = useState<string | null>(null),
+    [preset, choosePreset] = useState(0);
   const [style, pick] = useState(0),
     [bpm, tempo] = useState<number>(112),
     [drop, cue] = useState(0);
@@ -39,6 +41,12 @@ export function Music({ api, done }: { api: EditorController; done: () => void }
   const urls = useRef<string[]>([]),
     controller = useRef<AbortController | null>(null);
   const track = takes[index];
+  const tagged = cloud && mode === "tags";
+  const tags = customTags ?? arrangement(preset, seconds);
+  const words = tagged ? tags : mode === "vocal" ? lyrics : "";
+  const invalid =
+    cloud &&
+    (!prompt.trim() || seconds < 2 || (tagged ? !tagsOnly(tags) : mode === "vocal" && !lyrics.trim()));
   useEffect(() => {
     const abort = new AbortController();
     controller.current = abort;
@@ -107,6 +115,7 @@ export function Music({ api, done }: { api: EditorController; done: () => void }
     wait("");
   }
   async function render() {
+    if (invalid) return;
     api.pause();
     player.current?.pause();
     say("");
@@ -137,7 +146,7 @@ export function Music({ api, done }: { api: EditorController; done: () => void }
           prompt:
             prompt.trim() +
             (drop ? " Build tension and land the beat at " + drop.toFixed(2) + " seconds." : ""),
-          lyrics: vocal ? lyrics : "",
+          lyrics: words,
           bpm,
           seconds,
         }),
@@ -150,7 +159,7 @@ export function Music({ api, done }: { api: EditorController; done: () => void }
       const buffer = await context.decodeAudioData(await audio.arrayBuffer());
       const left = new Float32Array(buffer.getChannelData(0)),
         right = new Float32Array(buffer.getChannelData(buffer.numberOfChannels > 1 ? 1 : 0));
-      keep(accent({ left, right, beats: detectBeats(left, rate) }, drop), "ACE Step");
+      keep({ left, right, beats: detectBeats(left, rate) }, "ACE Step");
     } catch (e) {
       say((e as Error).message);
       wait("");
@@ -183,16 +192,20 @@ export function Music({ api, done }: { api: EditorController; done: () => void }
             Sound engine
             <select value={cloud ? "ace" : "local"} onChange={(e) => host(e.target.value === "ace")}>
               <option value="ace">ACE Step 1.5 · Owner pilot</option>
-              <option value="local">Browser instruments · Free</option>
+              <option value="local">Timing sketch · Free</option>
             </select>
           </label>
         )}
         <label>
-          Describe your soundtrack
+          {cloud ? "Style and production" : "Sketch a beat"}
           <textarea
-            rows={3}
+            rows={cloud ? 7 : 3}
             maxLength={500}
-            placeholder="Dark trap beat, heavy bass, 140 BPM"
+            placeholder={
+              cloud
+                ? "Pick a style below or describe the instruments, groove, dynamics and ending."
+                : "Dark trap beat, 140 BPM"
+            }
             value={prompt}
             onChange={(e) => describe(e.target.value)}
           />
@@ -200,7 +213,7 @@ export function Music({ api, done }: { api: EditorController; done: () => void }
         <p>
           {cloud
             ? "Your prompt and lyrics go to a private GPU. Footage stays here. Owner render limits apply."
-            : "Free browser instruments match style and tempo keywords. No AI or credits. Try trap, cinematic, lo fi or synth pop."}
+            : "Free timing sketch with basic browser sounds. Import a finished song for your final mix."}
         </p>
         <button disabled={videoSpan < 0.5} onClick={scan}>
           Match my video <small>Find a tempo and accent the biggest visual change</small>
@@ -224,8 +237,14 @@ export function Music({ api, done }: { api: EditorController; done: () => void }
                   ? { lyrics: text.slice(0, 1500), vocal: true, prompt, seconds, limited: text.length > 1500 }
                   : readRhyme(text);
                 describe(project.prompt);
-                verse(project.lyrics);
-                sing(project.vocal);
+                if (tagsOnly(project.lyrics)) {
+                  setTags(project.lyrics);
+                  setMode("tags");
+                } else {
+                  verse(project.lyrics);
+                  setMode(project.vocal ? "vocal" : "instrumental");
+                  setTags(null);
+                }
                 setSeconds(project.seconds);
                 cue(0);
                 say(
@@ -239,35 +258,54 @@ export function Music({ api, done }: { api: EditorController; done: () => void }
             }}
           />
         </details>
-        {!cloud && lyrics && <p>Lyrics imported. The free browser engine plays instrumentals only.</p>}
+        {!cloud && (lyrics || customTags) && <p>The timing sketch ignores lyrics and section tags.</p>}
+        {tagged && <p>Choose a starting arrangement. Each preset replaces the style, tempo and tags.</p>}
         <div className="scoreChoices">
           {scores.map((s, i) => (
             <button
               key={s.name}
-              aria-pressed={style === i}
+              aria-pressed={tagged ? prompt === soundtracks[i].style : style === i}
               onClick={() => {
+                if (tagged) {
+                  choosePreset(i);
+                  setTags(null);
+                  tempo(soundtracks[i].bpm);
+                  write(soundtracks[i].style);
+                  return;
+                }
                 pick(i);
                 tempo(s.bpm);
                 write(s.feel);
               }}
             >
-              {s.name}
+              {tagged ? soundtracks[i].name : s.name}
             </button>
           ))}
         </div>
         {cloud && (
           <label>
-            Voice
-            <select
-              value={vocal ? "vocal" : "instrumental"}
-              onChange={(e) => sing(e.target.value === "vocal")}
-            >
-              <option value="instrumental">Instrumental</option>
+            Arrangement
+            <select value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>
+              <option value="tags">Section tags only · No sung lines</option>
+              <option value="instrumental">Force instrumental</option>
               <option value="vocal">Sing my lyrics</option>
             </select>
           </label>
         )}
-        {cloud && vocal && (
+        {tagged && (
+          <>
+            <label>
+              Section tags
+              <textarea rows={5} maxLength={1500} value={tags} onChange={(e) => setTags(e.target.value)} />
+            </label>
+            <p>Use one bracketed cue per line. Leave out lyrics. ACE may still produce voice sounds.</p>
+            {!tagsOnly(tags) && (
+              <p role="alert">Use cues like [Build] or [Drop]. Remove unbracketed text and [Instrumental].</p>
+            )}
+            {customTags !== null && <button onClick={() => setTags(null)}>Reset tags for this length</button>}
+          </>
+        )}
+        {cloud && mode === "vocal" && (
           <label>
             Original lyrics
             <textarea
@@ -317,13 +355,9 @@ export function Music({ api, done }: { api: EditorController; done: () => void }
           Match {target ? "audio clip" : "video"} · {Math.min(duration, 60).toFixed(2)}s
         </button>
         {cloud && seconds < 2 && <p>ACE Step needs at least 2 seconds.</p>}
-        <button
-          className="btn btn-cyan"
-          disabled={cloud && (!prompt.trim() || seconds < 2 || (vocal && !lyrics.trim()))}
-          onClick={render}
-        >
+        <button className="btn btn-cyan" disabled={invalid} onClick={render}>
           {pending ||
-            (cloud ? "Generate with ACE Step" : track ? "Make another version" : "Compose free instrumental")}
+            (cloud ? "Generate with ACE Step" : track ? "Make another version" : "Preview timing for free")}
         </button>
       </fieldset>
       {error && <p role="alert">{error}</p>}
