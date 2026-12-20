@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useState } from "react";
 import { offers, estimateVideos, type Offer } from "@/lib/offers";
 
@@ -105,7 +106,7 @@ export function Plans({ ready, signedIn, sandbox }: { ready: boolean; signedIn: 
         Studio credits. Your provider may charge you.
       </p>
       <small>
-        Shot edits have their own quotes. <a href="/docs/credits">See pricing examples</a>
+        Shot edits have their own quotes. <Link href="/docs/credits">See pricing examples</Link>
       </small>
     </section>
   );
