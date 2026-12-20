@@ -292,7 +292,7 @@ export function reserveOwnerRun(
   if (
     !workspace.owner ||
     !workspace.person ||
-    !workspace.id.startsWith("supabase:") ||
+    !workspace.id.startsWith("firebase:") ||
     expected !== 0 ||
     !Number.isSafeInteger(units) ||
     units < 1

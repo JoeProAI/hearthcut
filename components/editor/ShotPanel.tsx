@@ -5,7 +5,7 @@ import { useEffect, useState, useRef } from "react";
 import { QuickTakes } from "./QuickTakes";
 import { metaClient, router, personalMuse, rejection } from "@/lib/openrouter";
 import { Download, Film, ImagePlus, ChevronRight, Scissors, ArrowLeft } from "lucide-react";
-import { watchStages } from "@/lib/progress";
+import { waitForRender } from "@/lib/progress";
 import { inspectVideo, museQuote, ratios, sizes } from "@/lib/muse";
 import { shots, shotQuote, type Shot } from "@/lib/shots";
 import type { EditorController } from "./use-editor";
@@ -269,10 +269,7 @@ export function ShotPanel({
           }),
         );
         say("Rendering on spot…");
-        const topic = "shot:" + crypto.randomUUID();
-        const stop = await watchStages(topic, say).catch(() => () => {});
-        try {
-          result = await post("shot", {
+        result = await waitForRender(await post("shot", {
             comfy,
             action,
             prompt,
@@ -280,13 +277,9 @@ export function ShotPanel({
             seconds: finish ? duration : seconds,
             sources,
             cap: api.activeCap,
-            topic,
             expected: owner || free ? 0 : spec.quote.credits,
             ownerQuote: owner,
-          });
-        } finally {
-          stop();
-        }
+          }),say);
       } else {
         if (
           meta &&

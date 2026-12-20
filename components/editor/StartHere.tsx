@@ -1,4 +1,6 @@
 "use client";
+import { MyRenders } from "./MyRenders";
+import { Session } from "./Session";
 
 import { useEffect, useRef, useState } from "react";
 import {
@@ -38,6 +40,7 @@ export function StartHere({
     createImage: false,
     createVideo: false,
     signedIn: false,
+    history:false,
     hosted: false,
     owner: false,
   });
@@ -103,7 +106,9 @@ export function StartHere({
         </div>
       </header>
       <FreeStrip />
+      <div className="walletLine">{info.signedIn && api.creditView && <span>{info.owner?"Owner access":api.creditView.starterCredits+" starter · "+api.creditView.credits+" paid credits"}</span>}<Session /></div>
       <main>
+        {info.signedIn && info.history && <MyRenders/>}
         <nav className="startModes" aria-label="What do you want to do?">
           {(["edit", "video", "image"] as const).map((item, i) => (
             <button

@@ -20,8 +20,8 @@ const config = {
   STUDIO_BUCKET: "test",
   AWS_ACCESS_KEY_ID: "test",
   AWS_SECRET_ACCESS_KEY: "test",
-  SUPABASE_URL: "https://example.org",
-  SUPABASE_ANON_KEY: "test",
+  FIREBASE_PROJECT_ID:"test", FIREBASE_APP_ID:"test",
+  FIREBASE_SERVICE_ACCOUNT_JSON:"test", FIREBASE_WEB_API_KEY:"test",
   HEARTHCUT_GPU_IMAGE: "test",
   STUDIO_COMFY_IMAGE: "test",
 };

@@ -14,3 +14,12 @@ CREATE TABLE IF NOT EXISTS studio_free_claims (
 );
 CREATE INDEX IF NOT EXISTS studio_claim_time ON studio_free_claims (claimed_at);
 ALTER TABLE studio_free_claims ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE IF NOT EXISTS studio_renders (
+ id uuid PRIMARY KEY, workspace text NOT NULL, action text NOT NULL,
+ output text NOT NULL, stage text NOT NULL DEFAULT 'Queued',
+ created_at timestamptz NOT NULL DEFAULT now(),
+ finished_at timestamptz, UNIQUE(workspace,id)
+);
+CREATE INDEX IF NOT EXISTS studio_renders_owner ON studio_renders(workspace,created_at DESC);
+ALTER TABLE studio_renders ENABLE ROW LEVEL SECURITY;

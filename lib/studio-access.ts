@@ -1,11 +1,11 @@
-// Use only the server response from Supabase auth.getUser. No client metadata or request claims.
+// Use only the server response from Firebase Admin. No client metadata or request claims.
 export function verifiedOwner(
-  user: { email?: string; email_confirmed_at?: string; is_anonymous?: boolean },
+  user: { email?: string; email_verified?: boolean; is_anonymous?: boolean },
   allowed = process.env.STUDIO_OWNER_EMAIL,
 ) {
   return !!(
     allowed?.trim() &&
-    user.email_confirmed_at &&
+    user.email_verified === true &&
     !user.is_anonymous &&
     user.email?.toLowerCase() === allowed.trim().toLowerCase()
   );

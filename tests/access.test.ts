@@ -8,12 +8,12 @@ import { readAccount, reserveOwnerRun } from "../lib/billing-store";
 import { guides } from "../app/docs/guides";
 
 test("owner requires exact verified email, with no anonymous or suffix match", () => {
-  const user = { email: "test@example.org", email_confirmed_at: "2026-05-01" };
+  const user = { email: "test@example.org", email_verified: true };
   assert.equal(verifiedOwner(user, "TEST@example.org"), true);
   for (const allowed of ["", "example.org", "test@example.org.evil", "*"])
     assert.equal(verifiedOwner(user, allowed), false);
   assert.equal(verifiedOwner({ ...user, is_anonymous: true }, user.email), false);
-  assert.equal(verifiedOwner({ ...user, email_confirmed_at: undefined }, user.email), false);
+  assert.equal(verifiedOwner({ ...user, email_verified: undefined }, user.email), false);
 });
 test("internal rollout never enables paid generation for visitors", () => {
   const env = {
@@ -32,7 +32,7 @@ test("internal rollout never enables paid generation for visitors", () => {
 test("owner runs are metered separately, with no wallet change or duplicate reservations", async () => {
   process.env.HEARTHCUT_BILLING_FILE = join(mkdtempSync(join(tmpdir(), "studio-owner-")), "billing.json");
   process.env.STUDIO_OWNER_DAILY_UNITS = "6";
-  const workspace = { id: "supabase:example", owner: true, person: true };
+  const workspace = { id: "firebase:example", owner: true, person: true };
   const first = await readAccount(workspace.id);
   assert.throws(() => reserveOwnerRun({ ...workspace, owner: false }, "a", "Muse", 5, 0));
   assert.throws(() => reserveOwnerRun(workspace, "a", "Muse", 5, 5));

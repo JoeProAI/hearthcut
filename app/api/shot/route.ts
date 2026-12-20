@@ -1,68 +1,38 @@
-import {
-  generationAvailability,
-  generationCost,
-  isCreation,
-  validCreation,
-} from "@/lib/generation";
+import { after } from "next/server";
+import { allowBurst } from "@/lib/limits";
+import { beginRender, finishRender } from "@/lib/renders";
+import { generationAvailability, generationCost, isCreation, validCreation } from "@/lib/generation";
 import { shotAvailability } from "@/lib/shot-config";
 import { ipKey } from "@/lib/crew";
 import { readFile } from "node:fs/promises";
 import { workspaceIdFrom } from "@/lib/workspace";
 import { storage } from "@/lib/media";
 import { shots, shotQuote } from "@/lib/shots";
-import {
-  commitLiveJob,
-  refundLiveJob,
-  reserveOwnerRun,
-} from "@/lib/billing-store";
+import { commitLiveJob, refundLiveJob, reserveOwnerRun } from "@/lib/billing-store";
 import { createDaytonaRunnerClient, runSpotJob } from "@/lib/daytona-runner";
 import { resolveCreditCap } from "@/lib/cap";
 import { GPU_CLASSES } from "@/lib/models";
 export const maxDuration = 800;
-const fail = (error: string, status = 400) =>
-  Response.json({ error }, { status });
+const fail = (error: string, status = 400) => Response.json({ error }, { status });
 export async function POST(r: Request) {
   const available = shotAvailability();
   const create = generationAvailability();
-  if (
-    !available.shots &&
-    !available.comfy &&
-    !create.createImage &&
-    !create.createVideo
-  )
+  if (!available.shots && !available.comfy && !create.createImage && !create.createVideo)
     return fail("Studio spot launches are disabled.", 409);
   const body = await r.json().catch(() => null);
   if (!body || typeof body !== "object") return fail("Invalid request.");
-  const {
-    action,
-    hd,
-    seconds,
-    prompt,
-    sources,
-    cap,
-    topic,
-    expected,
-    comfy = false,
-  } = body;
+  const { action, hd, seconds, prompt, sources, cap, expected, comfy = false } = body;
   const creation = isCreation(action) ? action : null;
   const still = creation === "TextImage";
   if (creation) {
-    if (!validCreation(body))
-      return fail("Check the prompt, format and credit quote.");
-    if (!(still ? create.createImage : create.createVideo))
-      return fail("Generation is disabled.", 409);
+    if (!validCreation(body)) return fail("Check the prompt, format and credit quote.");
+    if (!(still ? create.createImage : create.createVideo)) return fail("Generation is disabled.", 409);
   } else {
-    if (
-      typeof comfy !== "boolean" ||
-      (comfy && action !== "RIFE" && action !== "SeedVR2")
-    )
+    if (typeof comfy !== "boolean" || (comfy && action !== "RIFE" && action !== "SeedVR2"))
       return fail("Select Smooth or Upscale for ComfyUI.");
-    if (comfy ? !available.comfy : !available.shots)
-      return fail("Selected worker is disabled.", 409);
+    if (comfy ? !available.comfy : !available.shots) return fail("Selected worker is disabled.", 409);
   }
-  const image = (
-    comfy ? process.env.STUDIO_COMFY_IMAGE : process.env.HEARTHCUT_GPU_IMAGE
-  )!;
+  const image = (comfy ? process.env.STUDIO_COMFY_IMAGE : process.env.HEARTHCUT_GPU_IMAGE)!;
   const w = await workspaceIdFrom(r);
   if ("error" in w) return fail(w.error, 401);
   if (creation && !w.person) return fail("Sign in before generating.", 401);
@@ -89,17 +59,9 @@ export async function POST(r: Request) {
   };
   if (creation) {
     spec.quote.credits = generationCost[creation];
-    spec.quote.label = still
-      ? "Create image"
-      : creation === "ImageVideo"
-        ? "Animate image"
-        : "Create video";
+    spec.quote.label = still ? "Create image" : creation === "ImageVideo" ? "Animate image" : "Create video";
   }
-  if (
-    !creation &&
-    !spec.finish &&
-    (!prompt.trim() || seconds < 2 || !Number.isInteger(seconds))
-  )
+  if (!creation && !spec.finish && (!prompt.trim() || seconds < 2 || !Number.isInteger(seconds)))
     return fail("Choose 2 to 5 seconds and describe the shot.");
   if (
     sources.some(
@@ -115,31 +77,22 @@ export async function POST(r: Request) {
     return fail("Invalid trim.");
   if (action === "Retake" && sources[0].end - sources[0].start > 5.001)
     return fail("Split a 2 to 5 second beat first.");
-  if (
-    spec.finish &&
-    Math.abs(sources[0].end - sources[0].start - seconds) > 0.001
-  )
+  if (spec.finish && Math.abs(sources[0].end - sources[0].start - seconds) > 0.001)
     return fail("Trim to five seconds or less.");
   const gpu = GPU_CLASSES.find((g) => g.id === "rtx-pro-6000")!;
   // Conservative launch budgets pending measurements for new generation modes.
-  const runtimeSec = creation
-      ? still
-        ? 300
-        : 240
-      : Math.ceil(spec.seconds + (comfy ? 165 : 100)),
+  const runtimeSec = creation ? (still ? 300 : 240) : Math.ceil(spec.seconds + (comfy ? 165 : 100)),
     costUsd = runtimeSec * gpu.usdPerSecond,
     creditCapUsd = resolveCreditCap(cap);
   if (costUsd > creditCapUsd) return fail("Over the spot cap.", 422);
-  if (!Number.isInteger(expected) || expected < 0)
-    return fail("Review the quote.");
-  if (expected === 0 && !w.person)
-    return fail("Sign in to use Launch Crew credits.", 401);
+  if (!Number.isInteger(expected) || expected < 0) return fail("Review the quote.");
+  if (expected === 0 && !w.person) return fail("Sign in to use Launch Crew credits.", 401);
   if (w.owner && expected !== 0) return fail("Review your owner quote.", 409);
-  if (!w.owner && body.ownerQuote === true)
-    return fail("Owner access changed. Review your quote.", 409);
+  if (!w.owner && body.ownerQuote === true) return fail("Owner access changed. Review your quote.", 409);
   const crewIp = !w.owner && expected === 0 ? ipKey(r) : undefined;
-  if (crewIp === null)
-    return fail("Free GPU claims require a verified network address.", 403);
+  if (crewIp === null) return fail("Free GPU claims require a verified network address.", 403);
+  if (crewIp && !(await allowBurst("render", w.id, 5)))
+    return fail("Please wait a minute before another free render.", 429);
   const store = storage(w.id);
   const inputs = await Promise.all(
     sources.map(async (s) => ({
@@ -150,20 +103,11 @@ export async function POST(r: Request) {
   );
   if (
     !(
-      await Promise.all(
-        sources.map((s) =>
-          store.exists(s.name, creation ? 10 * 1024 * 1024 : Infinity),
-        ),
-      )
+      await Promise.all(sources.map((s) => store.exists(s.name, creation ? 10 * 1024 * 1024 : Infinity)))
     ).every(Boolean)
   )
-    return fail(
-      creation ? "Upload an image up to 10 MB." : "Upload incomplete.",
-    );
-  const workerSource = await readFile(
-    process.cwd() + "/worker/shot.py",
-    "utf8",
-  );
+    return fail(creation ? "Upload an image up to 10 MB." : "Upload incomplete.");
+  const workerSource = await readFile(process.cwd() + "/worker/shot.py", "utf8");
   const id = crypto.randomUUID(),
     output = id + (still ? ".png" : ".mp4"),
     checkpoint = crypto.randomUUID() + ".mp4";
@@ -171,93 +115,90 @@ export async function POST(r: Request) {
     ? await reserveOwnerRun(w, id, action, spec.quote.credits, expected)
     : await commitLiveJob(w.id, spec.quote, id, expected, crewIp);
   if (!debit.ok) return fail(debit.error, debit.limited ? 429 : 402);
-  let created = false;
-  try {
-    const client = await createDaytonaRunnerClient();
+  const workspace = w.id,
+    mark = debit.watermark;
+  const background = process.env.ENABLE_BACKGROUND_RENDERS === "true";
+  if (background) {
     try {
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const progress =
-          process.env.ENABLE_STUDIO_PROGRESS === "true" &&
-          /^shot:[a-f0-9-]{36}$/.test(topic)
-            ? {
-                topic,
-                url: process.env.SUPABASE_URL,
-                anon: process.env.SUPABASE_ANON_KEY,
-              }
-            : null;
-        const jobJson = JSON.stringify({
-          progress,
-          comfy,
-          action,
-          hd,
-          seconds,
-          prompt,
-          inputs,
-          mark: debit.watermark,
-          put: await store.put(output),
-          save: await store.put(checkpoint),
-          resume: (await store.exists(checkpoint))
-            ? await store.get(checkpoint)
-            : null,
-        });
-        try {
-          await runSpotJob({
-            client,
-            workerSource,
-            jobJson,
-            costUsd,
-            creditCapUsd,
-            runtimeSec,
-            videoDurationSec: seconds,
-            onCreated: () => {
-              created = true;
-            },
-            spec: {
-              image,
-              spot: true,
-              autoStopInterval: 15,
-              ttlMinutes: 15,
-              autoDeleteInterval: 0,
-              ephemeral: true,
-              public: false,
-              language: "python",
-              labels: { app: "studio" },
-              envVars: {},
-              resources: {
-                cpu: gpu.cpu,
-                memoryGiB: gpu.memoryGiB,
-                diskGiB: gpu.diskGiB,
-                gpu: 1,
-                gpuType: gpu.daytonaGpuType,
-              },
-            },
-          });
-          break;
-        } catch (e) {
-          if (
-            !/preempt/i.test(String(e)) ||
-            attempt ||
-            costUsd * 2 > creditCapUsd ||
-            runtimeSec * 2 > 750
-          )
-            throw e;
-          if (await store.exists(output)) break;
-        }
-      }
-      if (!(await store.exists(output))) throw Error("Missing output");
-      return Response.json({ urls: [await store.get(output)] });
-    } finally {
-      await client.close();
+      await beginRender(workspace, id, action, output);
+    } catch {
+      await refundLiveJob(workspace, id);
+      return fail("Could not start render. Check your balance.", 503);
     }
-  } catch {
-    if ((creation || comfy) && created && (await store.exists(output)))
-      return Response.json({ urls: [await store.get(output)] });
-    if (!created || comfy || creation) await refundLiveJob(w.id, id, created);
-    return fail(
-      created && !comfy && !creation
-        ? "Shot interrupted. Check the spot run before retrying."
-        : "No completed shot. Credits returned.",
-      502,
-    );
+    after(async () => {
+      const response = await run();
+      await finishRender(workspace, id, response.ok);
+    });
+    return Response.json({ jobId: id }, { status: 202 });
+  }
+  return run();
+  async function run() {
+    let created = false;
+    try {
+      const client = await createDaytonaRunnerClient();
+      try {
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const jobJson = JSON.stringify({
+            comfy,
+            action,
+            hd,
+            seconds,
+            prompt,
+            inputs,
+            mark,
+            put: await store.put(output),
+            save: await store.put(checkpoint),
+            resume: (await store.exists(checkpoint)) ? await store.get(checkpoint) : null,
+          });
+          try {
+            await runSpotJob({
+              client,
+              workerSource,
+              jobJson,
+              costUsd,
+              creditCapUsd,
+              runtimeSec,
+              videoDurationSec: seconds,
+              onCreated: () => {
+                created = true;
+              },
+              spec: {
+                image,
+                spot: true,
+                autoStopInterval: 15,
+                ttlMinutes: 15,
+                autoDeleteInterval: 0,
+                ephemeral: true,
+                public: false,
+                language: "python",
+                labels: { app: "studio" },
+                envVars: {},
+                resources: {
+                  cpu: gpu.cpu,
+                  memoryGiB: gpu.memoryGiB,
+                  diskGiB: gpu.diskGiB,
+                  gpu: 1,
+                  gpuType: gpu.daytonaGpuType,
+                },
+              },
+            });
+            break;
+          } catch (e) {
+            if (!/preempt/i.test(String(e)) || attempt || costUsd * 2 > creditCapUsd || runtimeSec * 2 > 750)
+              throw e;
+            if (await store.exists(output)) break;
+          }
+        }
+        if (!(await store.exists(output))) throw Error("Missing output");
+        return Response.json({ urls: [await store.get(output)] });
+      } finally {
+        await client.close();
+      }
+    } catch {
+      if (created && (await store.completed(output)))
+        return Response.json({ urls: [await store.get(output)] });
+      if (!background) await refundLiveJob(workspace, id, created);
+      return fail("No completed shot. Check your returned credits.", 502);
+    }
   }
 }

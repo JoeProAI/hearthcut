@@ -1,51 +1,71 @@
 import { generationAvailability } from "@/lib/generation";
 import { hostedReady } from "@/lib/studio-access";
 import { shotAvailability } from "@/lib/shot-config";
-import { watermarkEnabled } from "@/lib/crew";
-import { auth, workspaceIdFrom } from "@/lib/workspace";
+import { ipKey, watermarkEnabled } from "@/lib/crew";
+import { allowBurst } from "@/lib/limits";
+import { auth, firebaseConfig, firebaseWorkspace, workspaceIdFrom } from "@/lib/workspace";
+import { readAccount } from "@/lib/billing-store";
 import { cookies } from "next/headers";
 export async function GET(r: Request) {
   const w = await workspaceIdFrom(r);
   const owner = "id" in w && w.owner === true;
+  const firebase = firebaseConfig();
   return Response.json(
     {
       owner,
+      history: process.env.ENABLE_BACKGROUND_RENDERS === "true",
       refill: process.env.ENABLE_CREW_REFILL === "true",
       watermark: watermarkEnabled(),
-      progress:
-        process.env.ENABLE_STUDIO_PROGRESS === "true" && auth()
-          ? { url: process.env.SUPABASE_URL, anon: process.env.SUPABASE_ANON_KEY }
-          : null,
-      enabled: !!auth(),
+      firebase,
+      enabled: !!firebase,
       signedIn: "id" in w,
-      hosted: hostedReady(owner),
-      ...shotAvailability(),
+      hosted: !!firebase && hostedReady(owner),
+      ...(firebase ? shotAvailability() : { shots: false, comfy: false }),
       ...generationAvailability(),
     },
     { headers: { "Cache-Control": "private, no-store" } },
   );
 }
 export async function POST(r: Request) {
-  const service = auth();
-  if (!service || r.headers.get("origin") !== new URL(r.url).origin) return new Response(null, { status: 403 });
+  const fail = (status: number, error: string) => Response.json({ error }, { status });
+  if (
+    r.headers.get("origin") !== new URL(r.url).origin ||
+    !r.headers.get("content-type")?.startsWith("application/json")
+  )
+    return fail(403, "Invalid request.");
+  const body = await r.json().catch(() => null);
   const jar = await cookies();
-  const { email, code, logout } = await r.json();
-  if (logout) {
+  if (body?.logout === true) {
     jar.delete("hc_session");
     return Response.json({ ok: true });
   }
-  if (typeof email !== "string") return new Response(null, { status: 400 });
-  if (!code) {
-    const { error } = await service.signInWithOtp({ email });
-    return Response.json({ ok: !error });
+  if (!firebaseConfig()) return fail(503, "Sign in is unavailable.");
+  if (typeof body?.idToken !== "string" || body.idToken.length > 8192) return fail(400, "Invalid sign in.");
+  const ip = ipKey(r);
+  if (ip && !(await allowBurst("login", ip, 20)))
+    return fail(429, "Please wait a minute before trying again.");
+  const expiresIn = 5 * 86400 * 1000;
+  let session: string, workspace;
+  try {
+    const service = auth();
+    const claims = await service.verifyIdToken(body.idToken, true);
+    workspace = firebaseWorkspace(claims);
+    if (!workspace || !Number.isFinite(claims.auth_time) || Date.now() / 1000 - claims.auth_time > 300)
+      return fail(403, "Verify your email and sign in again.");
+    session = await service.createSessionCookie(body.idToken, { expiresIn });
+  } catch {
+    return fail(401, "Unable to verify this sign in. Please try again.");
   }
-  const { data, error } = await service.verifyOtp({ email, token: code, type: "email" });
-  if (error || !data.session) return Response.json({ ok: false });
-  jar.set("hc_session", data.session.access_token, {
+  try {
+    await readAccount(workspace.id);
+  } catch {
+    return fail(503, "Credit account unavailable. Please try again later.");
+  }
+  jar.set("hc_session", session, {
     httpOnly: true,
-    sameSite: "strict",
+    sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
-    maxAge: data.session.expires_in,
+    maxAge: expiresIn / 1000,
     path: "/",
   });
   return Response.json({ ok: true });

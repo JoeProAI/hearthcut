@@ -21,6 +21,10 @@ export function storage(id: string) {
         expiresIn: 1800,
         unhoistableHeaders: new Set(["if-none-match"]),
       }),
+    completed: async (name: string) => {
+      try { return !!(await client.send(new HeadObjectCommand(object(name)))).ContentLength; }
+      catch (e) { if ((e as { $metadata?: {httpStatusCode?:number} }).$metadata?.httpStatusCode===404) return false; throw e; }
+    },
     exists: async (name: string, maxBytes = Infinity) => {
       try {
         const size = (await client.send(new HeadObjectCommand(object(name)))).ContentLength;

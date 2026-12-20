@@ -21,8 +21,8 @@ export function generationAvailability(
     env.STUDIO_BUCKET &&
     env.AWS_ACCESS_KEY_ID &&
     env.AWS_SECRET_ACCESS_KEY &&
-    env.SUPABASE_URL &&
-    env.SUPABASE_ANON_KEY
+    env.FIREBASE_PROJECT_ID && env.FIREBASE_APP_ID &&
+    env.FIREBASE_SERVICE_ACCOUNT_JSON && env.FIREBASE_WEB_API_KEY
   );
   return {
     createVideo:

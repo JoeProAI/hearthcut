@@ -6,7 +6,7 @@ Use a private deployment first. Never put worker credentials in client variables
 ## Readiness
 
 Both routes require existing server settings ENABLE_STUDIO_SHOTS=true, DAYTONA_API_KEY,
-DAYTONA_WEIGHT_VOLUME_ID, DATABASE_URL, SUPABASE_URL, SUPABASE_ANON_KEY,
+DAYTONA_WEIGHT_VOLUME_ID, DATABASE_URL, FIREBASE_PROJECT_ID, FIREBASE_WEB_API_KEY, FIREBASE_APP_ID, FIREBASE_SERVICE_ACCOUNT_JSON,
 STUDIO_BUCKET, AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY. Keep existing AWS_REGION and
 STUDIO_ENDPOINT where applicable. Private object storage must allow browser GET and PUT
 with If-None-Match from the preview origin. Use the existing wallet and free claim migrations.
@@ -32,3 +32,11 @@ spot sandbox. Measure actual cold and warm duration, total cost and queue time b
 approving the provisional 2 credit video and 1 credit image prices. Test starter, paid,
 rate limit, daily fuse and failure refund paths on a staging wallet. Do not enable production
 until validated. To stop new jobs, turn both creation flags off and redeploy.
+
+## Studio account setup
+
+1. Use a dedicated Neon database. Apply ledger.sql as its server role. Set DATABASE_URL to its pooled connection. Use a separate branch for previews.
+2. Register a web app in Firebase. Enable Google and Email/Password, and authorize the exact Studio hosts. Set FIREBASE_PROJECT_ID, FIREBASE_WEB_API_KEY and FIREBASE_APP_ID. FIREBASE_AUTH_DOMAIN is optional. Store the dedicated admin credential as a sensitive FIREBASE_SERVICE_ACCOUNT_JSON variable. Never send the service account to the client.
+3. Set UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN together for burst limits. The Neon guard still checks every starter claim. Enable ENABLE_CREW_REFILL=true to restore a depleted free balance to 2 on a subsequent UTC day.
+4. For Cloudflare R2, set STUDIO_ENDPOINT to the account S3 endpoint, AWS_REGION to auto and STUDIO_BUCKET to a private Studio bucket. Use bucket scoped AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY. Allow GET, HEAD and PUT with Content-Type and If-None-Match for approved origins.
+5. ENABLE_BACKGROUND_RENDERS=true enables Next after() processing and the My renders history. The function duration limit still applies. This is not a persistent queue. A later history read reconciles unfinished rows older than 20 minutes against storage. Test failure and timeout cases in preview.

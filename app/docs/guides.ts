@@ -47,7 +47,7 @@ export const guides: Guide[] = [
       ],
       [
         "Spend the 10 starter credits",
-        "Sign in with the email code when account access is available. The first verified account balance includes 10 starter credits. Signing out and back in does not issue another pack.",
+        "Choose Sign in and use Google, or create an account with email and password. Verify the email link before signing in. The first verified account balance includes 10 starter credits. Signing out and back in does not issue another pack.",
         "One Smooth costs 1, one 720p Retake, Extend or Bridge costs 2, a 1080p shot costs 3 and a SeedVR2 upscale costs 4. Two 720p shots plus two smooths and an upscale use exactly 10.",
         "Create a 5 second 720p video for 2 starter credits or a square image for 1. Select Animate this image to start a separate video. Select Edit in Six Takes to edit a video free. Generation requires an enabled GPU worker and sign in. Starter credits do not pay for premium Muse. Free cloud jobs have account, network and daily service limits. If paused, keep editing locally or explicitly choose paid credits. A daily refill applies only when shown in your account.",
       ],
@@ -247,7 +247,7 @@ export const guides: Guide[] = [
       ],
       [
         "No sign in or disabled button",
-        "The sign in control appears when email access is configured. Check your inbox and spam folder for the latest code. If Studio generation is offline, you can still use the local editor or choose a personal key.",
+        "The sign in control appears when accounts are enabled. Check your inbox and spam folder for the verification link, or use Google. If Studio generation is offline, you can still use the local editor or choose a personal key.",
         "For Bridge select a shot with another clip after it. For a cloud finish trim to 5 seconds or less. For Muse enter a prompt, check reference limits and verify the selected balance.",
       ],
       [

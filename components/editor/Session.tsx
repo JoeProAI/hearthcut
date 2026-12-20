@@ -1,123 +1,190 @@
+"use client";
 import { useState, useEffect, useRef } from "react";
 import { UserRound, X } from "lucide-react";
+import type { FirebaseOptions } from "firebase/app";
+
+async function browserAuth(config: FirebaseOptions) {
+  const [app, sdk] = await Promise.all([import("firebase/app"), import("firebase/auth")]);
+  const instance = app.getApps().find((a) => a.name === "studio") ?? app.initializeApp(config, "studio");
+  const client = sdk.getAuth(instance);
+  await sdk.setPersistence(client, sdk.inMemoryPersistence);
+  return { client, sdk };
+}
 export function Session() {
-  const [state, set] = useState({ enabled: false, signedIn: false });
+  const [state, set] = useState<{ firebase?: FirebaseOptions; signedIn: boolean }>({ signedIn: false });
   const [email, address] = useState(""),
-    [code, token] = useState(""),
-    [sent, step] = useState(false),
+    [password, secret] = useState(""),
+    [create, signup] = useState(false),
     [busy, wait] = useState(false),
-    [error, say] = useState("");
+    [message, say] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
+  const login = useRef<ReturnType<typeof browserAuth> | null>(null);
+  function open() {
+    if (state.firebase && !state.signedIn) login.current = browserAuth(state.firebase);
+    dialog.current?.showModal();
+  }
   useEffect(() => {
-    fetch("/api/session")
+    fetch("/api/session", { cache: "no-store" })
       .then((r) => r.json())
       .then(set)
       .catch(() => {});
   }, []);
   useEffect(() => {
-    const open = () => {
-      if (!state.signedIn) dialog.current?.showModal();
-    };
-    window.addEventListener("studio-sign-in", open);
-    return () => window.removeEventListener("studio-sign-in", open);
-  }, [state.signedIn]);
-  if (!state.enabled) return null;
-  async function submit() {
+    function show() {
+      if (!state.signedIn) open();
+    }
+    window.addEventListener("studio-sign-in", show);
+    return () => window.removeEventListener("studio-sign-in", show);
+  }, [state]);
+  if (!state.firebase) return null;
+  async function submit(kind: "google" | "email" | "reset") {
+    if (busy) return;
     wait(true);
     say("");
     try {
-      const response = await fetch("/api/session", {
+      let token = "";
+      if (!state.signedIn) {
+        const { client, sdk } = await (login.current ?? browserAuth(state.firebase!));
+        if (kind === "reset") {
+          if (!email.trim()) {
+            say("Enter your email first.");
+            return;
+          }
+          await sdk.sendPasswordResetEmail(client, email.trim());
+          say("Check your inbox for a password reset link.");
+          return;
+        }
+        try {
+          const { user } =
+            kind === "google"
+              ? await sdk.signInWithPopup(client, new sdk.GoogleAuthProvider())
+              : create
+                ? await sdk.createUserWithEmailAndPassword(client, email.trim(), password)
+                : await sdk.signInWithEmailAndPassword(client, email.trim(), password);
+          if (!user.emailVerified) {
+            await sdk.sendEmailVerification(user);
+            signup(false);
+            secret("");
+            say("Open the verification link in your email, then sign in here.");
+            return;
+          }
+          token = await user.getIdToken();
+        } finally {
+          await sdk.signOut(client);
+        }
+      }
+      const res = await fetch("/api/session", {
         method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(state.signedIn ? { logout: true } : sent ? { email, code } : { email }),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(state.signedIn ? { logout: true } : { idToken: token }),
       });
-      if (!response.ok || !(await response.json()).ok) throw Error();
-      if (!sent && !state.signedIn) {
-        step(true);
+      const result = await res.json();
+      if (!res.ok || !result.ok) {
+        say(result.error || "Sign in failed.");
         return;
       }
       set({ ...state, signedIn: !state.signedIn });
-      step(false);
       address("");
-      token("");
+      secret("");
+      signup(false);
       window.dispatchEvent(new CustomEvent("studio-auth", { detail: { logout: state.signedIn } }));
       dialog.current?.close();
     } catch {
-      say(sent ? "Check the code or request another." : "Could not reach your account. Please try again.");
+      say(
+        create
+          ? "Check your email and password, or sign in if you already have an account."
+          : "Could not complete sign in. Check your details or try again.",
+      );
     } finally {
       wait(false);
     }
   }
   return (
     <>
-      <button
-        className="account"
-        aria-label={state.signedIn ? "Sign out" : "Sign in"}
-        onClick={() => dialog.current?.showModal()}
-      >
-        <UserRound />
+      <button className="account" aria-label={state.signedIn ? "Sign out" : "Sign in"} onClick={open}>
+        <UserRound size={16} />
         <span>{state.signedIn ? "Sign out" : "Sign in"}</span>
       </button>
       <dialog
         ref={dialog}
         className="access"
+        aria-labelledby="accountTitle"
         onClose={() => {
-          token("");
+          secret("");
           say("");
         }}
       >
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            void submit();
+            void submit("email");
           }}
         >
           <button type="button" aria-label="Close" onClick={() => dialog.current?.close()}>
-            <X />
+            <X size={16} />
           </button>
-          <h2>{state.signedIn ? "Sign out of Studio?" : sent ? "Check your inbox" : "Free Launch Crew"}</h2>
+          <h2 id="accountTitle">
+            {state.signedIn ? "Sign out of Studio?" : create ? "Create your account" : "Sign in to Studio"}
+          </h2>
           {state.signedIn ? (
             <p>Your current edit stays in this tab.</p>
-          ) : sent ? (
-            <>
-              <p>Enter the code sent to {email}.</p>
-              <input
-                aria-label="Email code"
-                value={code}
-                onChange={(e) => token(e.target.value.trim())}
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                required
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  step(false);
-                  token("");
-                  say("");
-                }}
-              >
-                Change email
-              </button>
-            </>
           ) : (
             <>
-              <p>Sign in with email for 10 starter credits. No card required.</p>
+              <p>Get 10 starter credits on your first verified sign in. No card needed.</p>
+              <button type="button" disabled={busy} onClick={() => void submit("google")}>
+                Continue with Google
+              </button>
               <input
-                placeholder="Email address"
                 type="email"
                 aria-label="Email address"
-                autoComplete="email"
+                placeholder="Email address"
                 required
+                autoComplete="email"
                 value={email}
                 onChange={(e) => address(e.target.value)}
               />
+              <input
+                type="password"
+                aria-label="Password"
+                placeholder="Password"
+                required
+                minLength={create ? 8 : undefined}
+                autoComplete={create ? "new-password" : "current-password"}
+                value={password}
+                onChange={(e) => secret(e.target.value)}
+              />
             </>
           )}
-          {error && <p role="alert">{error}</p>}
+          {message && <p role="status">{message}</p>}
           <button className="primary" disabled={busy}>
-            {busy ? "Please wait" : state.signedIn ? "Sign out" : sent ? "Sign in" : "Send code"}
+            {busy
+              ? "Please wait…"
+              : state.signedIn
+                ? "Sign out"
+                : create
+                  ? "Create account"
+                  : "Sign in with email"}
           </button>
+          {!state.signedIn && (
+            <>
+              <button
+                disabled={busy}
+                type="button"
+                onClick={() => {
+                  signup(!create);
+                  say("");
+                  secret("");
+                }}
+              >
+                {create ? "Already registered? Sign in" : "New here? Create an account"}
+              </button>
+              {!create && (
+                <button type="button" disabled={busy} onClick={() => void submit("reset")}>
+                  Forgot password?
+                </button>
+              )}
+            </>
+          )}
         </form>
       </dialog>
     </>

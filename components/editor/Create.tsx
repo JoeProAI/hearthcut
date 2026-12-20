@@ -2,8 +2,8 @@
 import { useEffect, useState } from "react";
 import { Download, Pause, Play, CheckCircle2 } from "lucide-react";
 import type { EditorController } from "./use-editor";
+import { waitForRender } from "@/lib/progress";
 import { generationCost } from "@/lib/generation";
-import { Session } from "./Session";
 
 const free = [
   "Six Takes previews",
@@ -139,7 +139,7 @@ export function Create({
           throw Error("Image upload failed.");
         sources.push({ name: entry.name, start: 0, end: 1 });
       }
-      const data = await post("shot", {
+      const data = await waitForRender(await post("shot", {
         action,
         hd: false,
         seconds: still ? 1 : 5,
@@ -149,7 +149,8 @@ export function Create({
         expected,
         ownerQuote: owner,
         cap: api.activeCap,
-      });
+      }),say);
+      if(!data.urls?.length)throw Error("Render did not return a file.");
       const res = await fetch(data.urls[0]);
       if (!res.ok)
         throw Error(
@@ -270,7 +271,7 @@ export function Create({
             Generation is off in this preview. Try free editing while you wait.
           </p>
         ) : !info.signedIn ? (
-          <Session />
+          <button className="renderNow" onClick={()=>window.dispatchEvent(new Event("studio-sign-in"))}>Sign in for starter credits</button>
         ) : (
           <button
             className="renderNow"

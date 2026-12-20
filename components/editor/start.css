@@ -650,3 +650,14 @@
     padding: 22px 0;
   }
 }
+.walletLine{display:flex;align-items:center;justify-content:flex-end;gap:14px;width:min(1160px,91%);margin:auto;font-size:14px}
+.walletLine:not(:empty){padding-top:12px}
+.walletLine .account,.walletLine .access button:not(:first-child){border:1px solid #475777;padding:8px 12px;border-radius:8px;justify-content:center}
+.walletLine .access{background:#101831;border:1px solid #374766;border-radius:12px;color:white;padding:25px;width:min(90vw,380px);--ink:white;--mute:#bdc7e2}
+.walletLine .access input{color:white}
+.walletLine .access .primary{background:var(--ice);color:#081023}
+.walletLine .access h2{font-size:30px}
+.myRenders{font-size:14px;color:var(--ice);padding:12px 0}
+.myRenders summary{cursor:pointer}
+.myRenders>div{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;color:#fff;border-bottom:1px solid #344365;padding:10px 0}
+.myRenders a{color:var(--ice)}
