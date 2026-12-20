@@ -16,10 +16,13 @@ const TABS = [
   ["manifest", "WORKER"],
 ] as const;
 
-export function Inspector({ api, adjust }: { api: EditorController; adjust: boolean }) {
+export function Inspector({ api, adjust, music }: { music:()=>void; api: EditorController; adjust: boolean }) {
   const [tab, setTab] = useState<(typeof TABS)[number][0]>("script");
   const [copied, setCopied] = useState("");
   const selected = api.selection;
+  const lane=selected?.track==="audio"?api.audioClips:api.videoClips;
+  const position=lane.findIndex(c=>c.id===selected?.clip.id);
+  const source=selected?api.assetFor(selected.clip.assetId):undefined;
   const text =
     api.job == null
       ? ""
@@ -137,47 +140,32 @@ export function Inspector({ api, adjust }: { api: EditorController; adjust: bool
         <>
           <section>
             <header className="panel-title">
-              <span>TEMPLATES</span>
-            </header>
-            <div className="template-list">
-              {TEMPLATES.map((template) => (
-                <button
-                  key={template.id}
-                  type="button"
-                  className="template"
-                  onClick={() => api.applyTemplate(template.id)}
-                  disabled={api.videoClips.length === 0}
-                >
-                  <strong>{template.name}</strong>
-                  <span>{template.summary}</span>
-                </button>
-              ))}
-            </div>
-          </section>
-
-          <section>
-            <header className="panel-title">
-              <span>SELECTED CUT</span>
+              <span>{selected?.track==="audio"?"Edit audio":"Edit video"}</span>
             </header>
             {selected ? (
               <div className="grade">
-                <p className="clip-id">{selected.clip.id}</p>
+                <strong className="segmentTitle">{source?.name} · {(selected.clip.outPoint-selected.clip.inPoint).toFixed(2)}s</strong>
+                <button className="btn btn-cyan" onClick={music}>{selected.track==="audio"?"Compose replacement music":"Make music for this video"}</button>
+                <Slider label={selected.track==="audio"?"Music volume":"Original sound"} min={0} max={1.5} step={.01} value={selected.clip.volume} onChange={api.setVolume}/>
+                <Slider label="Trim start (s)" min={0} max={Math.max(0,selected.clip.outPoint-.25)} step={.01} value={selected.clip.inPoint} onChange={v=>api.trim(selected.clip.id,"in",v)}/>
+                <Slider label="Trim end (s)" min={selected.clip.inPoint+.25} max={source?.duration??selected.clip.outPoint} step={.01} value={selected.clip.outPoint} onChange={v=>api.trim(selected.clip.id,"out",v)}/>
+                <button className="btn btn-ghost" onClick={()=>{if(api.playing)api.pause();else{api.seek(lane[position]?.start??0);api.togglePlay()}}}>{api.playing?"Pause":"Play from this clip"}</button>
                 <div className="nudge-row">
                   <button
                     type="button"
                     className="btn btn-ghost"
                     onClick={() => api.nudge(-1)}
-                    disabled={api.videoClips.length + api.audioClips.length < 2}
+                    disabled={position<=0}
                   >
-                    NUDGE EARLIER
+                    Move earlier
                   </button>
                   <button
                     type="button"
                     className="btn btn-ghost"
                     onClick={() => api.nudge(1)}
-                    disabled={api.videoClips.length + api.audioClips.length < 2}
+                    disabled={position>=lane.length-1}
                   >
-                    NUDGE LATER
+                    Move later
                   </button>
                 </div>
                 {selected.track === "video" ? (
@@ -207,22 +195,13 @@ export function Inspector({ api, adjust }: { api: EditorController; adjust: bool
                       onChange={(value) => api.setGrade({ sharpen: value })}
                     />
                   </>
-                ) : (
-                  <Slider
-                    label="VOLUME"
-                    min={0}
-                    max={1.5}
-                    step={0.01}
-                    value={selected.clip.volume}
-                    onChange={(value) => api.setVolume(value)}
-                  />
-                )}
+                ) : null}
               </div>
             ) : (
-              <p className="bin-empty">Select a picture or audio block to grade it.</p>
+              <p className="bin-empty">Tap a film or audio segment to trim, mix or reorder it.</p>
             )}
             <label className="field">
-              <span>CAPTION</span>
+              <span>Reel caption</span>
               <input
                 value={api.captionText}
                 maxLength={120}
@@ -235,6 +214,26 @@ export function Inspector({ api, adjust }: { api: EditorController; adjust: bool
               <Check label="COVER FRAME" checked={api.coverFrame} onChange={api.setCoverFrame} />
             </div>
           </section>
+          <section>
+            <header className="panel-title">
+              <span>TEMPLATES</span>
+            </header>
+            <div className="template-list">
+              {TEMPLATES.map((template) => (
+                <button
+                  key={template.id}
+                  type="button"
+                  className="template"
+                  onClick={() => api.applyTemplate(template.id)}
+                  disabled={api.videoClips.length === 0}
+                >
+                  <strong>{template.name}</strong>
+                  <span>{template.summary}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+
         </>
       )}
       {!adjust && (

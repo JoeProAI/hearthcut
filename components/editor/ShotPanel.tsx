@@ -99,7 +99,7 @@ export function ShotPanel({
     say("");
     show([]);
     release();
-    pro(true);
+    pro(config.hosted);
   }
   async function checkKey() {
     const controller = new AbortController();
@@ -158,7 +158,7 @@ export function ShotPanel({
       fetch("/api/session", { cache: "no-store" })
         .then((r) => r.json())
         .then((data) => {
-          if (current === version) configure(data);
+          if (current === version) { configure(data); if (!data.hosted) pro(false); else if (!personalKey) pro(true); }
         })
         .catch(() => {});
     };
@@ -168,7 +168,7 @@ export function ShotPanel({
       version++;
       window.removeEventListener("studio-auth", refresh);
     };
-  }, []);
+  }, [personalKey]);
   const index = api.videoClips.findIndex((c) => c.id === api.selectedId),
     target = api.videoClips[index],
     next = api.videoClips[index + 1];
@@ -407,7 +407,7 @@ export function ShotPanel({
             <span>
               Generate a video
               <small>
-                {owner ? "Muse Video 2 · Owner access" : "Muse Video 2 · 1 paid credit per billed second"}
+                {!config.hosted ? "Muse Video 2 · Personal key required" : owner ? "Muse Video 2 · Owner access" : "Muse Video 2 · 1 Studio credit per billed second"}
               </small>
             </span>
             <ChevronRight />
@@ -416,7 +416,7 @@ export function ShotPanel({
             <ImagePlus />
             <span>
               Create a keyframe
-              <small>{owner ? "Muse Image 2 · Owner access" : "Muse Image 2 · 1 paid credit per 5 images"}</small>
+              <small>{!config.hosted ? "Muse Image 2 · Personal key required" : owner ? "Muse Image 2 · Owner access" : "Muse Image 2 · 1 Studio credit per request of up to 5 images"}</small>
             </span>
             <ChevronRight />
           </button>
@@ -565,7 +565,7 @@ export function ShotPanel({
                   setMeta(e.target.value === "meta");
                 }}
               >
-                <option value="studio">{owner ? "Studio · Owner access" : "Studio · Paid credits"}</option>
+                <option value="studio" disabled={!config.hosted}>{!config.hosted?"Studio · Unavailable":owner ? "Studio · Owner access" : "Studio · Paid Studio credits"}</option>
                 <option value="meta">My Meta developer key</option>
                 <option value="router">My OpenRouter key</option>
               </select>
@@ -582,13 +582,13 @@ export function ShotPanel({
                   {owner
                     ? "Owner access · 0 credits"
                     : image
-                      ? "1 paid credit per 5 images"
-                      : "1 paid credit per billed second"}
+                      ? "1 Studio credit per request of up to 5 images"
+                      : "1 Studio credit per billed second"}
                 </strong>
                 <small>
                   {owner
                     ? "Studio covers this request through OpenRouter."
-                    : "Studio uses OpenRouter. No key needed. Starter credits stay available for shot edits."}
+                    : "Studio pays OpenRouter. This uses your paid Studio balance. Your free image and video allowances stay untouched."}
                 </small>
                 {config.enabled && !config.signedIn ? (
                   <button
@@ -829,7 +829,7 @@ export function ShotPanel({
                 ? owner
                   ? "0 credits"
                   : quote.credits +
-                    " paid credits" +
+                    (quote.credits===1?" paid Studio credit":" paid Studio credits") +
                     (api.creditView ? " · Balance " + api.creditView.credits : "")
                 : "≈ $" + quote.usd.toFixed(2) + " " + provider}
             </>

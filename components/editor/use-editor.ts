@@ -1,5 +1,6 @@
 "use client";
 
+import {rate as musicRate,type compose} from "@/engine/score";
 import { synthesizeBeatBed } from "@/engine/demo-audio";
 import { paintFramed, paintIdle } from "@/engine/frame";
 import { encodeLoopingGif } from "@/engine/gif";
@@ -429,7 +430,8 @@ export function useEditor() {
 
   function splitAtPlayhead() {
     const at = transport.current.time;
-    const videoHit = layoutTrack(videoClips).some((clip) => at > clip.start + 0.12 && at < clip.end - 0.12);
+    const selected = selectedClip();
+    const videoHit = layoutTrack(videoClips).some((clip) => (!selected || clip.id === selected.clip.id) && at > clip.start + 0.12 && at < clip.end - 0.12);
     if (videoHit) {
       const result = splitAtTime(videoClips, at);
       if (result.split) {
@@ -439,7 +441,7 @@ export function useEditor() {
         return;
       }
     }
-    const audioHit = layoutTrack(audioClips).some((clip) => at > clip.start + 0.12 && at < clip.end - 0.12);
+    const audioHit = layoutTrack(audioClips).some((clip) => (!selected || clip.id === selected.clip.id) && at > clip.start + 0.12 && at < clip.end - 0.12);
     if (audioHit) {
       const result = splitAtTime(audioClips, at);
       if (result.split) {
@@ -531,7 +533,7 @@ export function useEditor() {
       setComparison(null);
       const audioAsset: Asset = {
         id: audioId,
-        name: "Undertow",
+        name: "Undertow · Demo beat",
         kind: "audio",
         duration: bed.buffer.duration,
         width: 0,
@@ -1178,6 +1180,11 @@ export function useEditor() {
     };
   }, []);
 
+  useEffect(()=>{
+    if(transport.current.playing && !exportingRef.current) startAudio(transport.current.time);
+    // Reschedule the live mix after a trim, split or volume change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[audioClips,videoClips]);
   const laidVideo = layoutTrack(videoClips);
   const laidAudio = layoutTrack(audioClips);
   const selection = selectedClip();
@@ -1400,6 +1407,23 @@ export function useEditor() {
     toggleMute() {
       if (master.current) master.current.gain.value = muted ? 1 : 0;
       setMuted(!muted);
+    },
+    pause,
+    addScore(score:ReturnType<typeof compose>,name:string,replaceId?:string){
+      pause();
+      const buffer=getAudio().createBuffer(2,score.left.length,musicRate);
+      buffer.getChannelData(0).set(score.left);
+      buffer.getChannelData(1).set(score.right);
+      const id=createId("asset"),clip:Clip={id:createId("clip"),assetId:id,inPoint:0,outPoint:buffer.duration,volume:.65,grade:{contrast:1,saturation:1,sharpen:0}};
+      const start=laidAudio.find(c=>c.id===replaceId)?.start??trackDuration(audioClips);
+      buffers.current.set(id,buffer);
+      setAssets(current=>[...current,{id,name,kind:"audio",duration:buffer.duration,width:0,height:0}]);
+      setAudioClips(current=>replaceId?current.map(c=>c.id===replaceId?clip:c):[...current,clip]);
+      setPeaksByAsset(current=>({...current,[id]:waveformPeaks(score.left,640)}));
+      setBeatsByAsset(current=>({...current,[id]:score.beats}));
+      publishTime(start);
+      setSelectedId(clip.id);
+      setStatus("Music ready · Press play to hear the mix");
     },
     togglePlay,
     seek,

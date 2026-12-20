@@ -126,7 +126,8 @@ export const guides: Guide[] = [
       [
         "Import and arrange",
         "Import adds video or audio to your project. Choose New reel first to clear the example. Save anything important before clearing a reel. A browser reload can discard unsaved work.",
-        "Select a clip in Timeline, move the playhead and choose Split. Select a piece and use Delete to remove it. The following pictures close the gap. Check music alignment after a cut.",
+        "Tap a film or audio segment to open Adjust. Change its volume or trim the start and end. Move the playhead inside that segment and choose Split. Select a piece and use Delete to remove it. The following pictures close the gap. Check music alignment after a cut.",
+        "Choose Make music to compose a free instrumental on your device. Pick a sound, tempo and length, then choose Compose instrumental. Press play to audition it. Download the WAV or apply it to the timeline. Replacing audio keeps the video and its original sound. Turn down Original sound to make room for the music.",
       ],
       [
         "Move between tools",

@@ -6,7 +6,7 @@ import type { LaidClip } from "@/lib/timeline";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { EditorController } from "./use-editor";
 
-export function Timeline({ api, zoom }: { api: EditorController; zoom: number }) {
+export function Timeline({ api, zoom, edit }: { edit:()=>void; api: EditorController; zoom: number }) {
   const scroller = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(720);
   useEffect(() => {
@@ -78,6 +78,7 @@ export function Timeline({ api, zoom }: { api: EditorController; zoom: number })
             onSelect={(id, at) => {
               api.setSelectedId(id);
               api.seek(at, true);
+              edit();
             }}
             onReorder={(from, to) => api.reorder("video", from, to)}
             onTrim={(id, edge, value) => api.trim(id, edge, value)}
@@ -92,6 +93,7 @@ export function Timeline({ api, zoom }: { api: EditorController; zoom: number })
             onSelect={(id, at) => {
               api.setSelectedId(id);
               api.seek(at, true);
+              edit();
             }}
             onReorder={(from, to) => api.reorder("audio", from, to)}
             onTrim={(id, edge, value) => api.trim(id, edge, value)}
@@ -183,9 +185,9 @@ function ClipBlock({
       style={{ left: clip.start * pps, width }}
       role="button"
       tabIndex={0}
-      aria-label={"Select " + asset?.name}
+      aria-label={"Edit " + tone + " · " + asset?.name} aria-pressed={selected} title="Tap to edit · Drag to reorder"
       onKeyDown={(e) => {
-        if (e.key === "Enter") onSelect(clip.id, clip.start);
+        if (e.target===e.currentTarget && (e.key==="Enter"||e.key===" ")) { e.preventDefault(); e.stopPropagation(); onSelect(clip.id,clip.start); }
       }}
       onPointerDown={(event) => {
         if ((event.target as HTMLElement).dataset.handle) return;
@@ -208,14 +210,19 @@ function ClipBlock({
           destination = moveTarget(ev.clientX);
         };
         const up = (ev: PointerEvent) => {
+          if(ev.pointerId!==pointerId)return;
+          window.removeEventListener("pointercancel",up);
+          window.removeEventListener("pointerup",up);
           if (node.hasPointerCapture(pointerId)) node.releasePointerCapture(pointerId);
           window.removeEventListener("pointermove", move);
+          if(ev.type==="pointercancel")return;
           if (Math.abs(ev.clientX - startX) < 6) onSelect(clip.id, parked(ev.clientX));
           else if (destination !== index) onReorder(index, destination);
           else onSelect(clip.id, parked(ev.clientX));
         };
         window.addEventListener("pointermove", move);
-        window.addEventListener("pointerup", up, { once: true });
+        window.addEventListener("pointerup",up);
+        window.addEventListener("pointercancel",up);
       }}
     >
       <button

@@ -37,6 +37,7 @@ import { Session } from "./Session";
 import { MediaBin } from "./MediaBin";
 import { Monitor } from "./Monitor";
 import { NodeRail } from "./NodeRail";
+import {Music} from "./Music";
 import { Timeline } from "./Timeline";
 import { useEditor } from "./use-editor";
 import { ShotPanel } from "./ShotPanel";
@@ -53,7 +54,7 @@ const tabs = [
 export function Editor() {
   const api = useEditor();
   const [intro, setIntro] = useState(true);
-  const [destination, setDestination] = useState<"editor"|"key"|"keyImage"|"image"|"video"|"ltx"|"export">("editor");
+  const [destination, setDestination] = useState<"editor"|"music"|"key"|"keyImage"|"image"|"video"|"ltx"|"export">("editor");
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     if (params.has("checkout") || params.get("editor") === "1") setIntro(false);
@@ -63,7 +64,7 @@ export function Editor() {
     setDestination(mode);
     window.scrollTo(0,0);
     if (mode === "editor") { set(0); wide(false); }
-    else open(mode === "export" ? 4 : 0);
+    else open(mode === "music" ? 5 : mode === "export" ? 4 : 0);
   }
   const [panel, set] = useState(0),
     [focus, wide] = useState(false),
@@ -257,12 +258,13 @@ export function Editor() {
                 </button>
               </>
             )}
-            <Inspector api={api} adjust={panel === 2} />
+            <Inspector api={api} adjust={panel === 2} music={()=>open(5)} />
           </div>
           <div className="pane" hidden={panel !== 4}>
             <h2>Export</h2>
             <ExportPanel key={destination} api={api} videoFirst={destination === "export"} />
           </div>
+          {panel===5 && <div className="pane"><Music key={api.selectedId} api={api} done={()=>open(2)}/></div>}
         </aside>
       </main>
       <section className="strip" aria-label="Magnetic timeline">
@@ -271,7 +273,7 @@ export function Editor() {
           <span className="num">{clips.length} shots</span>
           <button
             onClick={api.splitAtPlayhead}
-            disabled={api.selection?.track !== "video"}
+            disabled={!api.selection}
             aria-label="Split clip"
           >
             <Scissors />
@@ -306,11 +308,11 @@ export function Editor() {
             </button>
           </div>
         </div>
-        <Timeline api={api} zoom={zoom} />
+        <Timeline api={api} zoom={zoom} edit={()=>open(2)} />
         <div className="foot">
-          <AudioLines size={14} />
+          <button className="makeMusic" onClick={()=>open(5)}><AudioLines size={15}/> Make music</button>
           <span role="status">{api.status}</span>
-          <span>Space to play &nbsp; / &nbsp; S to split &nbsp; / &nbsp; J K L to shuttle</span>
+          <span>Tap a clip to edit · Drag its ends to trim</span>
         </div>
       </section>
       <CreditsDrawer api={api} />

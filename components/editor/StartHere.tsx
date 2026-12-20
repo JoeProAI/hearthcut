@@ -21,7 +21,7 @@ export function StartHere({
   enter,
 }: {
   api: EditorController;
-  enter: (mode: "editor" | "key" | "keyImage" | "image" | "video" | "ltx" | "export") => void;
+  enter: (mode: "editor" | "music" | "key" | "keyImage" | "image" | "video" | "ltx" | "export") => void;
 }) {
   const [generator, reveal] = useState<"hero" | "tools" | null>(null);
   const [day, setDay] = useState(0);
@@ -265,6 +265,7 @@ export function StartHere({
             <h2>What do you want to make?</h2>
             <div className="toolChoices">
               {generate("tools")}
+              <button onClick={()=>enter("music")}>Make music <ArrowRight size={15}/></button>
               {(
                 [
                   ["Make a GIF", 2],
