@@ -159,6 +159,24 @@ export function Music({ api, done }: { api: EditorController; done: () => void }
   return (
     <section className="composer">
       <h2>Make music</h2>
+      {ready && (
+        <details>
+          <summary>Listen to the ACE Step test</summary>
+          <p>12 seconds · 96 BPM · Moody electronic beat with electric piano and sub bass</p>
+          <audio
+            controls
+            preload="none"
+            src="/api/music"
+            onPlay={() => {
+              api.pause();
+              player.current?.pause();
+            }}
+          />
+          <a href="/api/music" download="Studio-ACE.wav">
+            Download test WAV
+          </a>
+        </details>
+      )}
       <fieldset disabled={!!pending}>
         {ready && (
           <label>

@@ -57,6 +57,10 @@ export function Editor() {
   const [destination, setDestination] = useState<"editor"|"music"|"key"|"keyImage"|"image"|"video"|"ltx"|"export">("editor");
   useEffect(() => {
     const params = new URLSearchParams(location.search);
+    if (params.get("music") === "1") {
+      setIntro(false); setDestination("music"); set(5);
+      requestAnimationFrame(()=>side.current?.scrollIntoView({block:"start"}));
+    }
     if (params.has("checkout") || params.get("editor") === "1") setIntro(false);
   }, []);
   function enter(mode: typeof destination) {

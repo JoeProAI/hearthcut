@@ -2,6 +2,7 @@ import { workspaceIdFrom } from "@/lib/workspace";
 import { aceReady, renderMusic } from "@/lib/ace";
 import { musicRequest } from "@/lib/music-request";
 import { reserveOwnerRun } from "@/lib/billing-store";
+import { storage } from "@/lib/media";
 import { allowBurst } from "@/lib/limits";
 export const maxDuration = 800;
 export async function POST(r: Request) {
@@ -25,4 +26,21 @@ export async function POST(r: Request) {
   } catch {
     return fail("Music render failed. Your previous tracks are still here.", 502);
   }
+}
+
+// Only expose the operator's fixed benchmark, never an arbitrary object key.
+export async function GET(r: Request) {
+  const w = await workspaceIdFrom(r);
+  const name = process.env.STUDIO_ACE_SAMPLE;
+  if (!aceReady() || !("id" in w) || !w.person || !w.owner || !name || !/^[a-f0-9-]{36}\.wav$/.test(name))
+    return new Response(null, { status: 404 });
+  const audio = await fetch(await storage("music-pilot").get(name), { cache: "no-store" });
+  if (!audio.ok) return new Response(null, { status: 502 });
+  return new Response(audio.body, {
+    headers: {
+      "content-type": "audio/wav",
+      "cache-control": "private, no-store",
+      "content-disposition": 'inline; filename="Studio-ACE.wav"',
+    },
+  });
 }
