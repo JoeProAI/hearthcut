@@ -8,7 +8,7 @@ import { readFile } from "node:fs/promises";
 import { workspaceIdFrom } from "@/lib/workspace";
 import { storage } from "@/lib/media";
 import { shots, shotQuote } from "@/lib/shots";
-import { commitLiveJob, refundLiveJob, reserveOwnerRun } from "@/lib/billing-store";
+import { commitGeneration, commitLiveJob, refundLiveJob, reserveOwnerRun } from "@/lib/billing-store";
 import { createDaytonaRunnerClient, runSpotJob } from "@/lib/daytona-runner";
 import { resolveCreditCap } from "@/lib/cap";
 import { GPU_CLASSES } from "@/lib/models";
@@ -90,7 +90,7 @@ export async function POST(r: Request) {
   if (w.owner && expected !== 0) return fail("Review your owner quote.", 409);
   if (!w.owner && body.ownerQuote === true) return fail("Owner access changed. Review your quote.", 409);
   const crewIp = !w.owner && expected === 0 ? ipKey(r) : undefined;
-  if (crewIp === null) return fail("Free GPU claims require a verified network address.", 403);
+  if (!creation && crewIp === null) return fail("Free GPU claims require a verified network address.", 403);
   if (crewIp && !(await allowBurst("render", w.id, 5)))
     return fail("Please wait a minute before another free render.", 429);
   const store = storage(w.id);
@@ -113,6 +113,7 @@ export async function POST(r: Request) {
     checkpoint = crypto.randomUUID() + ".mp4";
   const debit = w.owner
     ? await reserveOwnerRun(w, id, action, spec.quote.credits, expected)
+    : creation && expected===0 ? await commitGeneration(w.id,still?"images":"videos",id,crewIp)
     : await commitLiveJob(w.id, spec.quote, id, expected, crewIp);
   if (!debit.ok) return fail(debit.error, debit.limited ? 429 : 402);
   const workspace = w.id,

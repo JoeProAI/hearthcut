@@ -1,3 +1,4 @@
+import { planSandbox } from "@/lib/plan-payments";
 import { generationAvailability } from "@/lib/generation";
 import { hostedReady } from "@/lib/studio-access";
 import { shotAvailability } from "@/lib/shot-config";
@@ -14,7 +15,8 @@ export async function GET(r: Request) {
     {
       owner,
       history: process.env.ENABLE_BACKGROUND_RENDERS === "true",
-      refill: process.env.ENABLE_CREW_REFILL === "true",
+      refill: false,
+      sandboxPlans: planSandbox(),
       watermark: watermarkEnabled(),
       firebase,
       google: process.env.ENABLE_FIREBASE_GOOGLE === "true",

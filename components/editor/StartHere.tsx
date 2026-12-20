@@ -1,4 +1,5 @@
 "use client";
+import { Plans } from "./Plans";
 import { MyRenders } from "./MyRenders";
 import { Example } from "../takes/Example";
 import type { Frame } from "../takes/media";
@@ -34,7 +35,7 @@ export function StartHere({
     signedIn: false,
     history: false,
     watermark: false,
-    refill: false,
+    sandboxPlans: false,
     hosted: false,
     owner: false,
   });
@@ -99,6 +100,7 @@ export function StartHere({
             dollar<i>gif</i>
             <span>STUDIO</span>
           </a>
+          <a href="#plans">Plans</a>
           <a href="/docs" target="_blank" rel="noreferrer">
             <BookOpen size={17} /> Guides
           </a>
@@ -116,11 +118,11 @@ export function StartHere({
           <span>
             {info.owner
               ? "Owner access"
-              : api.creditView.starterCredits + " starter · " + api.creditView.credits + " paid credits"}
+              : (api.creditView.allowance?.images ?? 0)+" images · "+(api.creditView.allowance?.videos ?? 0)+" videos left"}
           </span>
         )}
       </div>
-      <main>
+      <main id="tools">
         {info.signedIn && info.history && <MyRenders />}
         {(info.createVideo || info.createImage || mode !== "edit") && (
           <nav className="startModes" aria-label="What do you want to do?">
@@ -135,7 +137,7 @@ export function StartHere({
                   >
                     {["Use my video", "Generate video", "Generate image"][i]}
                     <span>
-                      {i === 0 ? "Free" : info.owner ? "Owner access" : i === 1 ? "2 credits" : "1 credit"}
+                      {i === 0 ? "Free" : info.owner ? "Owner access" : i === 1 ? "1 video" : "1 image"}
                     </span>
                   </button>
                 ),
@@ -245,7 +247,7 @@ export function StartHere({
         )}
         <section className="costs" aria-label="Free and paid features">
           <div className="cost-title">
-            <h2>Free tools and optional extras</h2>
+            <h2>More ways to create</h2>
             <a href="/docs/credits" target="_blank" rel="noreferrer">
               Credit calculator <ArrowRight size={14} />
             </a>
@@ -270,12 +272,12 @@ export function StartHere({
                 <Ticket size={19} />
                 {info.owner ? "Owner access" : "Free Launch Crew"}
               </div>
-              <h3>{info.owner ? "Team account" : "10 starter credits"}</h3>
+              <h3>{info.owner ? "Team account" : "10 images + 2 videos"}</h3>
               <p>
                 {info.owner
                   ? "Your team allowance applies to supported cloud renders."
-                  : "Verify your email once to get 10 credits."}
-                {info.refill && !info.owner && " Return the next day to refill a low free balance up to two."}
+                  : "A one time welcome allowance for Studio generation. No subscription."}
+                
               </p>
               {info.shots ? (
                 <button disabled={busy} onClick={() => enter("ltx")}>
@@ -306,7 +308,7 @@ export function StartHere({
                   ? "Studio covers your Muse renders."
                   : !info.hosted
                     ? "Use your own API key to generate images or videos. Studio charges no credits. Provider fees may apply."
-                    : "Starter credits don’t cover Muse. Pay 1 credit per second of input and output or per 5 images. Your provider bills personal keys."}
+                    : "Welcome allowances exclude Muse. Pay 1 credit per second of input and output or per 5 images. Your provider bills personal keys."}
               </p>
               <button disabled={busy} onClick={() => enter(info.hosted ? "video" : "key")}>
                 {info.hosted ? "Open Muse" : "Use your own key"} <ArrowRight size={15} />
@@ -314,6 +316,7 @@ export function StartHere({
             </article>
           </div>
         </section>
+        <Plans ready={info.createImage && info.createVideo} signedIn={info.signedIn} sandbox={info.sandboxPlans}/>
       </main>
     </div>
   );

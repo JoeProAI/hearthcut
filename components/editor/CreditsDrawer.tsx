@@ -71,15 +71,15 @@ export function CreditsDrawer({ api }: { api: EditorController }) {
             {view?.owner
               ? "Owner access"
               : view
-                ? freeLeft + " starter · " + credits + " paid"
+                ? (view.allowance?.images ?? 0)+" images · "+(view.allowance?.videos ?? 0)+" videos left"
                 : "Start for free"}
           </strong>
           <p>
             {view?.owner
               ? "Eligible renders use the team allowance, so you keep your credits."
               : view
-                ? "Browser edits never use your credits."
-                : "Get 10 starter credits when you verify your email."}
+                ? "Browser editing is free. Separate balance: "+freeLeft+" edit credits and "+credits+" paid credits."
+                : "Verify once for 10 images and 2 videos when Studio generation is available."}
           </p>
         </section>
         <div className="credit-lines">
@@ -92,7 +92,7 @@ export function CreditsDrawer({ api }: { api: EditorController }) {
           </section>
           {!view?.owner && (
             <section>
-              <h3>What starter credits cover</h3>
+              <h3>Separate shot edits</h3>
               <p>When available, smoothing costs 1 credit, a 720p shot costs 2 and upscaling costs 4.</p>
             </section>
           )}
@@ -109,8 +109,9 @@ export function CreditsDrawer({ api }: { api: EditorController }) {
               </p>
             </section>
           )}
+          <a href="/#plans" rel="noreferrer" target="_blank">Compare plans <ArrowUpRight size={16}/></a><br/>
           <a href="/docs/credits" target="_blank" rel="noreferrer">
-            See credit examples and limits <ArrowUpRight size={16} aria-hidden="true" />
+            See examples and limits <ArrowUpRight size={16} aria-hidden="true" />
           </a>
         </div>
         {!view?.owner && (view?.stripe || view?.simulated) && (

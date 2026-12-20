@@ -130,7 +130,7 @@ export function Session() {
             <p>Your current edit stays in this tab.</p>
           ) : (
             <>
-              <p>Get 10 starter credits on your first verified sign in. No card needed.</p>
+              <p>Verify once for 10 images and 2 videos when Studio generation is available. No card needed.</p>
               {state.google && <button type="button" disabled={busy} onClick={() => void submit("google")}>
                 Continue with Google
               </button>}

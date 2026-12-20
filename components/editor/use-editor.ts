@@ -47,6 +47,7 @@ interface Transport {
 const INITIAL_STAGES = STAGES.map((stage) => ({ id: stage.id, enabled: false }));
 
 export interface CreditView {
+  allowance?: ReturnType<typeof import("@/lib/offers").allowance>;
   owner?: boolean;
   credits: number;
   starterCredits: number;

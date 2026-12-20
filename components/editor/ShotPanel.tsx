@@ -202,7 +202,7 @@ export function ShotPanel({
       else if (hosted && config.enabled && !config.signedIn) invalid = "Sign in to check your Studio access.";
       else if (hosted && !config.hosted) invalid = "Studio generation unavailable.";
       else if (hosted && !owner && (!api.creditView || api.creditView.credits < quote.credits))
-        invalid = "Muse uses paid credits. Your starter credits are for improving footage.";
+        invalid = "Muse uses paid credits. Welcome generations are separate.";
       else if (!hosted && !hasKey)
         invalid = meta ? "Enter a Meta developer key for Muse." : "Use an OpenRouter key starting with sk-or-.";
       else if (!hosted && selected.some((r) => r.kind !== "images") && !api.creditView)
@@ -213,9 +213,9 @@ export function ShotPanel({
       invalid = "Select a shot with another clip after it.";
     else if ((finish || action === "Retake") && duration > 5.001)
       invalid = "Split this beat to five seconds or less.";
-    else if (!owner && !api.creditView) invalid = "Sign in for 10 starter credits.";
+    else if (!owner && !api.creditView) invalid = "Sign in to check your balance.";
     else if (!owner && !paid && api.creditView!.starterCredits < spec.quote.credits)
-      invalid = "Not enough starter credits. Choose paid credits or a smaller shot.";
+      invalid = "Shot edits require separate credits. Your welcome generations are unchanged.";
     else if (!owner && paid && api.creditView!.credits < spec.quote.credits) invalid = "Not enough paid credits.";
     else if (!comfy && !config.shots) invalid = "Spot launches await approval.";
   } catch (e) {
@@ -359,7 +359,7 @@ export function ShotPanel({
     }
   }
   const free = !paid;
-  const starter = api.creditView?.starterCredits ?? 10;
+  const starter = api.creditView?.starterCredits ?? 0;
   const offer = owner ? (
     <a className="guide-link" href="/docs/credits" target="_blank" rel="noreferrer">
       Owner access · No Studio credits required
@@ -370,7 +370,7 @@ export function ShotPanel({
       <span>
         <b>Free Launch Crew</b> {config.watermark === false ? "(Early Access · No Watermark)" : "(Early Access)"}
         <small>
-          {api.creditView ? starter + " starter credits left. " : "Sign in for 10 starter credits. "}
+          {api.creditView ? starter + " edit credits left. " : "Sign in to check your balance. "}
           {config.watermark === false
             ? "Free exports stay clean during early testing."
             : config.watermark
@@ -397,7 +397,7 @@ export function ShotPanel({
             <span>
               {owner ? "Owner access" : "What’s free?"}
               <small>
-                {owner ? "Studio covers your renders" : "Free editing · 10 starter credits at sign in"}
+                {owner ? "Studio covers your renders" : "Free editing · 10 images and 2 videos on verification"}
               </small>
             </span>
             <ChevronRight />
@@ -441,7 +441,7 @@ export function ShotPanel({
             <span>
               Improve a shot
               <small>
-                {owner ? "Smooth or extend · Owner access" : "Use your 10 starter credits · From 1 credit"}
+                {owner ? "Smooth or extend · Owner access" : "Shot edits · From 1 credit"}
               </small>
             </span>
             <ChevronRight />
@@ -812,7 +812,7 @@ export function ShotPanel({
                 ? " · " +
                   Math.max(0, (free ? starter : api.creditView.credits) - spec.quote.credits) +
                   " left after"
-                : " · 10 free at sign in"}
+                : " · Check balance at sign in"}
             </>
           ) : quote ? (
             <>
@@ -882,7 +882,7 @@ export function ShotPanel({
       ))}
       {local && !owner && api.creditView && starter < spec.quote.credits && (
         <button className="backlab" onClick={() => api.setCreditsOpen(true)}>
-          See packs · $9 buys 25 standard 720p shots
+          Check balances and plans
         </button>
       )}
       {local && offer}

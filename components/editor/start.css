@@ -716,3 +716,19 @@
 .shortcuts svg{color:var(--ice)}
 .welcome .shortcuts button:hover{border-color:var(--ice)}
 @media(max-width:560px){.welcome .cost-title{align-items:flex-start;flex-direction:column;gap:10px}.welcome .shortcuts button{font-size:14px;padding:12px}}
+.welcome .plans {padding:26px 0 48px;border-top:1px solid var(--line-soft);scroll-margin-top:20px}
+.plans>p {margin:12px 0 22px;max-width:680px;color:#dce7f8}
+.planGrid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.planGrid article {display:flex;gap:12px;flex-direction:column;align-items:flex-start;border-radius:14px;border:1px solid var(--line-soft);padding:20px;background:#10182c}
+.planGrid article:first-child {background:#10293d;border-color:#52819b}
+.planGrid strong,.planGrid em,.planner output {color:var(--ice);font-style:normal}
+.planGrid b {font:850 44px/1 var(--f)}
+.planGrid p {font-weight:700}
+.plans small,.planGrid span {color:#becce3;font-size:14px}
+.planGrid span,.welcome .planGrid button {margin-top:auto}
+.welcome .planGrid button {color:#071224;background:var(--ice);padding:10px 16px;font-weight:700;border-radius:8px}
+.planner {display:grid;grid-template-columns:auto minmax(120px,1fr) auto;align-items:center;gap:12px 22px;border-block:1px solid var(--line-soft);margin:22px 0 14px;padding:20px 0}
+.planner input {width:100%;min-height:30px;accent-color:var(--ice)}
+.planner p {grid-column:1/-1;color:var(--dim);font-size:14px}
+@media(max-width:950px){.planGrid{grid-template-columns:repeat(2,minmax(0,1fr))}.planGrid article{padding:14px}.planner{grid-template-columns:1fr auto}.planner label{grid-column:1/-1}}
+@media(max-width:540px){.planGrid{gap:8px}.planGrid article{font-size:14px;padding:12px;gap:8px}.planGrid b{font-size:33px}.planGrid small{font-size:13px}.planGrid p{max-width:94px}.planGrid em{display:block;line-height:1}.welcome .plans h2{font-size:30px}}

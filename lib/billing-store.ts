@@ -1,4 +1,5 @@
-import { CrewLimit, reserveCrew } from "./crew";
+import { allowance, bundle, takeUnit, returnUnit, type Resource, type Bundle, type Offer } from "./offers";
+import { CrewLimit, reserveCrew, watermarkEnabled } from "./crew";
 import postgres from "postgres";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -19,7 +20,10 @@ export interface LedgerEntry {
   watermark?: boolean;
   computeStarted?: boolean;
   ownerUnits?: number;
-  kind: "launch" | "refill" | "grant" | "spend" | "starter" | "refund" | "owner";
+  bucket?: string;
+  resource?: Resource;
+  freeCost?: number;
+  kind: "launch" | "refill" | "grant" | "spend" | "starter" | "refund" | "owner" | "allowance" | "generation";
   credits: number;
   packId?: PackId;
   sessionId?: string;
@@ -32,6 +36,7 @@ interface WorkspaceAccount {
   credits: number;
   starterCredits: number;
   purchasedPacks: PackId[];
+  bundles?: Bundle[];
   ledger: LedgerEntry[];
 }
 
@@ -46,6 +51,7 @@ export interface PublicAccount {
   credits: number;
   starterCredits: number;
   entitlements: Entitlements;
+  allowance: ReturnType<typeof allowance>;
   ledger: LedgerEntry[];
 }
 
@@ -105,6 +111,17 @@ export function refillAmount(account: Pick<WorkspaceAccount, "starterCredits" | 
   return 2 - account.starterCredits;
 }
 function enroll(account: WorkspaceAccount) {
+  // Existing customers retain all prior balances. New verified accounts
+  // receive separate, nonrenewing units instead of a fungible daily grant.
+  if (account.workspaceId.startsWith("firebase:")) {
+    if (!account.bundles) {
+      const at = Date.now();
+      account.bundles = [bundle("free","welcome",at,null)];
+      account.ledger.push({id:randomBytes(8).toString("hex"),at:new Date(at).toISOString(),
+        kind:"allowance",credits:0,note:"Welcome · 10 images and 2 videos"});
+    }
+    return;
+  }
   if (process.env.ENABLE_CREW_REFILL === "true") {
     const at = new Date().toISOString();
     const credits = refillAmount(account, at.slice(0, 10));
@@ -138,11 +155,18 @@ function accountOf(data: BillingFile, workspaceId: string): WorkspaceAccount {
 }
 
 export function toPublic(account: WorkspaceAccount): PublicAccount {
+  const balance = allowance(account.bundles ?? []);
+  const entitlements = entitlementsFromPacks(account.purchasedPacks);
+  if (balance.plan==="creator" || balance.plan==="pro") {
+    entitlements.fourK=entitlements.batchQueue=entitlements.watermarkFree=true;
+    if(balance.plan==="pro")entitlements.priority=true;
+  }
   return {
     workspaceId: account.workspaceId,
     credits: account.credits,
     starterCredits: account.starterCredits,
-    entitlements: entitlementsFromPacks(account.purchasedPacks),
+    entitlements,
+    allowance:balance,
     ledger: account.ledger.slice(-24).reverse(),
   };
 }
@@ -181,6 +205,7 @@ async function transact<T>(
     }
     const result = fn(data);
     for (const entry of account.ledger.slice(before)) {
+      if (entry.freeCost && entry.jobId && crewIp) await reserveCrew(sql,workspace,crewIp,entry.jobId,entry.freeCost);
       if (entry.kind === "starter" && entry.jobId && crewIp)
         await reserveCrew(sql, workspace, crewIp, entry.jobId, -entry.credits);
       if (entry.kind === "refund" && entry.jobId && !entry.computeStarted)
@@ -408,6 +433,13 @@ export function refundLiveJob(workspaceId: string, jobId: string, computeStarted
     const account = data.workspaces[workspaceId];
     if (!account) return;
     if (account.ledger.some((entry) => entry.jobId === jobId && entry.kind === "refund")) return;
+    const generation = account.ledger.find(e=>e.jobId===jobId && e.kind==="generation");
+    if(generation?.bucket && generation.resource){
+      returnUnit(account.bundles??[],generation.bucket,generation.resource);
+      account.ledger.push({id:randomBytes(8).toString("hex"),at:new Date().toISOString(),kind:"refund",
+        credits:0,jobId,computeStarted,note:"Returned one "+(generation.resource==="images"?"image":"video")+" to its original allowance"});
+      return;
+    }
     const spent = account.ledger.find(
       (entry) => entry.jobId === jobId && (entry.kind === "spend" || entry.kind === "starter"),
     );
@@ -426,4 +458,41 @@ export function refundLiveJob(workspaceId: string, jobId: string, computeStarted
         : "Spot launch did not start. Credits returned.",
     });
   });
+}
+
+export function grantAllowance(workspace:string,offer:Exclude<Offer,"free">,payment:string,starts:number,ends:number|null){
+  if(!workspace.startsWith("firebase:") || !payment)throw Error("Missing account or payment");
+  return transact(workspace,data=>{
+    const a=accountOf(data,workspace);
+    if(data.sessions[payment] || a.bundles?.some(b=>b.id===payment))return false;
+    const entryId=randomBytes(8).toString("hex");
+    const grant=bundle(offer,payment,starts,ends);
+    a.bundles!.push(grant);
+    a.ledger.push({id:entryId,at:new Date().toISOString(),kind:"allowance",credits:0,sessionId:payment,
+      note:offer+" · "+grant.images+" images and "+grant.videos+" videos"});
+    return true;
+  },payment);
+}
+
+export async function commitGeneration(workspace:string,resource:Resource,jobId:string,ip?:string|null){
+  if(!workspace.startsWith("firebase:"))throw Error("Verified account required");
+  try {
+    return await transact(workspace,data=>{
+      const a=accountOf(data,workspace);
+      if(a.ledger.some(e=>e.jobId===jobId))throw new CrewLimit("Duplicate render.");
+      const source=takeUnit(a.bundles!,resource);
+      if(!source)return {ok:false as const,limited:false,error:"No "+resource+" left. No paid credits were used."};
+      const free=source.offer==="free";
+      if(free && (!ip || !(process.env.NEON_DATABASE_URL || process.env.DATABASE_URL)))
+        throw new CrewLimit("Free rendering requires a verified network and database.");
+      const watermark=free && watermarkEnabled();
+      a.ledger.push({id:randomBytes(8).toString("hex"),at:new Date().toISOString(),kind:"generation",credits:0,
+        jobId,resource,bucket:source.id,watermark,freeCost:free?(resource==="images"?1:2):undefined,
+        note:"Used one "+(resource==="images"?"image":"video")+" · "+source.offer});
+      return {ok:true as const,watermark,credits:0};
+    },undefined,ip??undefined);
+  }catch(error){
+    if(error instanceof CrewLimit)return {ok:false as const,limited:true,error:error.message};
+    throw error;
+  }
 }

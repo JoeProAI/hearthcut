@@ -56,9 +56,9 @@ with sync_playwright() as runner:
     owner = False
     page.set_viewport_size({"width": 360, "height": 650})
     page.reload()
-    page.wait_for_selector('button.quota:has-text("10 crew")')
+    page.wait_for_selector('button.quota:has-text("My balance")')
     trigger.tap()
-    dialog.get_by_text("What starter credits cover").wait_for()
+    dialog.get_by_text("Separate shot edits").wait_for()
     back.tap()
     dialog.wait_for(state="hidden")
     assert not errors, errors

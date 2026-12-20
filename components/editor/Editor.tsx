@@ -285,7 +285,7 @@ export function Editor() {
             {api.creditView?.owner
               ? "Owner access"
               : api.creditView
-                ? api.creditView.starterCredits + " crew · " + api.creditView.credits + " paid"
+                ? "My balance"
                 : "Free Launch Crew"}
           </button>
           <div className="zoom">

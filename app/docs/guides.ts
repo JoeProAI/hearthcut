@@ -38,7 +38,7 @@ export const guides: Guide[] = [
     group: "Start here",
     title: "Free and paid features",
     summary:
-      "Studio separates free browser tools, starter credits and paid generation. Open the ticket beside Timeline to check your balance.",
+      "Studio separates free browser tools, included generations and paid credits. Open the ticket beside Timeline to check your balance.",
     sections: [
       [
         "Free without signing in",
@@ -46,16 +46,16 @@ export const guides: Guide[] = [
         "Free exports are watermark free during early testing. If that changes, check the Launch Crew notice before submitting a cloud shot.",
       ],
       [
-        "Spend the 10 starter credits",
-        "Choose Sign in, then create an account with your email and password. Verify the email link before signing in. The first verified account balance includes 10 starter credits. Signing out and back in does not issue another pack.",
-        "One Smooth costs 1, one 720p Retake, Extend or Bridge costs 2, a 1080p shot costs 3 and a SeedVR2 upscale costs 4. Two 720p shots plus two smooths and an upscale use exactly 10.",
-        "Create a 5 second 720p video for 2 starter credits or a square image for 1. Select Animate this image to start a separate video. Select Edit in Six Takes to edit a video free. Generation requires an enabled GPU worker and sign in. Starter credits do not pay for premium Muse. Free cloud jobs have account, network and daily service limits. If paused, keep editing locally or explicitly choose paid credits. A daily refill applies only when shown in your account.",
+        "10 images and 2 videos",
+        "Verify your account to receive 10 Studio images and 2 five second videos once. No daily refill. Browser editing and standard exports are unlimited. Generation requires available GPU workers.",
+        "An animation uses a video. An image uses an image. Failed jobs return their unit to the original balance. Shot edits and Muse use separate credits. Free jobs have account, network and daily service limits.",
+        "Preview pricing: $3 adds 20 images and 4 videos once. Creator includes 200 images and 25 videos for $9 per month. Pro includes 750 images and 100 videos for $29 per month. Monthly units expire. Use them first, followed by purchased packs, then welcome units.",
       ],
       [
         "Pay for generation",
         "Studio uses its OpenRouter account for Muse. Video costs 1 paid credit per generated second plus each second of video input, rounded up after adding them together. A 5 second generation with a 4 second reference costs 9. Continuing a clip counts the previous video as input.",
         "Images cost 1 paid credit per group of up to 5 in a request. One image costs 1, five cost 1 and six cost 2. Separate requests round separately.",
-        "When checkout is enabled, $9 buys 50 credits, $29 buys 200 and $99 buys 800. These are one time purchases. At 5 seconds with no video references, 50 credits cover 10 Muse videos.",
+        "Existing paid credits remain separate from generation plans. With no video references, 50 paid credits cover ten 5 second Muse videos.",
       ],
       [
         "Choose who pays",

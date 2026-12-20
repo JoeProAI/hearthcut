@@ -99,10 +99,10 @@ export function Create({
   const cost = generationCost[action],
     available = still ? info.createImage : info.createVideo;
   const owner = info.owner && info.signedIn;
-  const starter = api.creditView?.starterCredits ?? 0,
+  const starter = api.creditView?.allowance?.[still ? "images" : "videos"] ?? 0,
     balance = api.creditView?.credits ?? 0;
   const expected = owner || !paid ? 0 : cost;
-  const enough = owner || (paid ? balance : starter) >= cost;
+  const enough = owner || (paid ? balance >= cost : starter >= 1);
   useEffect(
     () => () => {
       if (result) URL.revokeObjectURL(result.url);
@@ -228,7 +228,7 @@ export function Create({
               onClick={() => (still ? animate(result.file) : edit(result.file))}
             >
               {still
-                ? "Animate this image · 2 credits"
+                ? "Animate this image · 1 video"
                 : "Edit in Six Takes · Free"}
             </button>
           </div>
@@ -236,32 +236,31 @@ export function Create({
         <h2>
           {owner
             ? "Owner access · 0 credits"
-            : cost + " credit" + (still ? "" : "s") + " per " + mode}
+            : paid ? cost+" paid credits" : "Uses 1 " + mode}
         </h2>
         {!info.signedIn ? (
           <p>
-            Your first sign in gives you 10 starter credits. That covers 5
-            videos or 10 images. No card or API key needed.
+            Verify once for 10 images and 2 videos. No card or API key needed.
           </p>
         ) : (
           !owner && (
             <label>
-              Use credits from
+              Choose a balance
               <select
                 value={paid ? "paid" : "starter"}
                 disabled={busy}
                 onChange={(e) => pay(e.target.value === "paid")}
               >
-                <option value="starter">Starter · {starter} left</option>
+                <option value="starter">Included · {starter} {mode}s left</option>
                 <option value="paid">Paid · {balance} left</option>
               </select>
               {enough ? (
                 <small>
-                  {(paid ? balance : starter) - cost} credits left after this
+                  {paid ? (balance-cost)+" credits" : (starter-1)+" "+mode+"s"} left after this
                   render.
                 </small>
               ) : (
-                <small>Insufficient credits. No automatic charges.</small>
+                <small>Balance used up. No automatic charges.</small>
               )}
             </label>
           )
@@ -271,7 +270,7 @@ export function Create({
             Generation is off in this preview. Try free editing while you wait.
           </p>
         ) : !info.signedIn ? (
-          <button className="renderNow" onClick={()=>window.dispatchEvent(new Event("studio-sign-in"))}>Sign in for starter credits</button>
+          <button className="renderNow" onClick={()=>window.dispatchEvent(new Event("studio-sign-in"))}>Sign in to start free</button>
         ) : (
           <button
             className="renderNow"
@@ -283,10 +282,7 @@ export function Create({
               : owner
                 ? "Generate · Owner access"
                 : "Generate · " +
-                  cost +
-                  (paid ? " paid" : " starter") +
-                  " credit" +
-                  (still ? "" : "s")}
+                  (paid ? cost+" paid credits" : "1 "+mode)}
           </button>
         )}
         {error && <p role="alert">{error}</p>}
