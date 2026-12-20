@@ -1,3 +1,4 @@
+import { generationAvailability } from "@/lib/generation";
 import { hostedReady } from "@/lib/studio-access";
 import { shotAvailability } from "@/lib/shot-config";
 import { watermarkEnabled } from "@/lib/crew";
@@ -19,6 +20,7 @@ export async function GET(r: Request) {
       signedIn: "id" in w,
       hosted: hostedReady(owner),
       ...shotAvailability(),
+      ...generationAvailability(),
     },
     { headers: { "Cache-Control": "private, no-store" } },
   );

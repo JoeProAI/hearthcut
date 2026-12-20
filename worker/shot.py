@@ -44,6 +44,11 @@ def generate(job):
             raise RuntimeError("Incomplete weight volume")
         args.extend(["--" + flag + "-path", path])
     for i, source in enumerate(job["inputs"]):
+        if job["action"] == "ImageVideo":
+            ff("-i", "input0", "-frames:v", 1, "-vf",
+               f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}", "still0.png")
+            args.extend(["--image", "still0.png", 0, 1])
+            continue
         t = source["start"] if i or job["action"] == "Retake" else max(source["start"], source["end"] - .05)
         frame = f"still{i}.png"
         ff("-ss", t, "-i", f"input{i}", "-frames:v", 1, "-vf",
@@ -73,8 +78,50 @@ def api(path, data=None):
         return json.loads(resp.read(1024 * 1024))
 
 
+def image_graph(prompt):
+    # Only the positive text varies. No client graph, filenames or model overrides.
+    def node(kind, **inputs):
+        return {"class_type": kind, "inputs": inputs}
+    return {"prompt": {
+        "1": node("CheckpointLoaderSimple", ckpt_name="sd_xl_base_1.0.safetensors"),
+        "2": node("CLIPTextEncode", text=prompt, clip=["1", 1]),
+        "3": node("CLIPTextEncode", text="", clip=["1", 1]),
+        "4": node("EmptyLatentImage", width=1024, height=1024, batch_size=1),
+        "5": node("KSampler", model=["1", 0], positive=["2", 0], negative=["3", 0],
+                  latent_image=["4", 0], seed=int.from_bytes(os.urandom(6), "big"),
+                  steps=25, cfg=7.0, sampler_name="euler", scheduler="normal", denoise=1.0),
+        "6": node("VAEDecode", samples=["5", 0], vae=["1", 2]),
+        "7": node("SaveImage", images=["6", 0], filename_prefix="studio"),
+    }}
+
+
+def generate_image(job):
+    root = Path.cwd()
+    if not Path("/weights/checkpoints/sd_xl_base_1.0.safetensors").is_file():
+        raise RuntimeError("Missing SDXL checkpoint")
+    config = root / "models.yaml"
+    config.write_text("studio:\n  base_path: /weights/\n  checkpoints: checkpoints/\n")
+    out = root / "stills"
+    out.mkdir(exist_ok=True)
+    server = subprocess.Popen(
+        ["/opt/comfy/.venv/bin/python", "main.py", "--listen", "127.0.0.1", "--port", "8188",
+         "--disable-auto-launch", "--extra-model-paths-config", str(config), "--output-directory", str(out)],
+        cwd="/opt/comfy", start_new_session=True)
+    try:
+        name = wait_render(job, server)
+        source = out / name
+        if source.is_symlink() or not source.is_file():
+            raise RuntimeError("Invalid generated file")
+        ff("-i", source, *watermark(job), "-frames:v", 1, "result.png")
+        put(job["put"], "result.png")
+        Path("output/result.json").write_text('{"complete":true}')
+    finally:
+        stop_server(server)
+
+
 def wait_render(job, server):
-    payload = graph(job["action"])
+    still = job["action"] == "TextImage"
+    payload = image_graph(job["prompt"]) if still else graph(job["action"])
     deadline = time.monotonic() + 65
     while True:
         if server.poll() is not None or time.monotonic() >= deadline:
@@ -90,13 +137,19 @@ def wait_render(job, server):
     if accepted.get("node_errors") or not isinstance(pid, str) or not re.fullmatch("[a-zA-Z0-9_-]{1,80}", pid):
         raise RuntimeError("ComfyUI rejected the workflow")
     progress(job, "Rendering " + job["action"] + " in ComfyUI")
-    deadline = time.monotonic() + (510 if job["action"] == "SeedVR2" else 80)
+    deadline = time.monotonic() + (510 if job["action"] == "SeedVR2" else 220 if still else 80)
     while time.monotonic() < deadline and server.poll() is None:
         record = api("/history/" + pid).get(pid)
         if record:
             status = record.get("status", {})
             if status.get("status_str") != "success" or status.get("completed") is not True:
                 raise RuntimeError("ComfyUI execution failed")
+            if still:
+                images = record.get("outputs", {}).get("7", {}).get("images", [])
+                if (len(images) != 1 or images[0].get("type") != "output" or images[0].get("subfolder") != ""
+                        or not re.fullmatch(r"studio_[0-9]+_?\.png", images[0].get("filename", ""))):
+                    raise RuntimeError("Unexpected generated image")
+                return images[0]["filename"]
             # The graph and worker share a private directory. Never follow a returned path.
             if record.get("outputs", {}).get("3", {}).get("studio") != ["enhanced.mp4"]:
                 raise RuntimeError("ComfyUI returned an unexpected output")
@@ -131,14 +184,18 @@ def comfy_finish(job):
         progress(job, "Checking rendered frames")
         validate_render(job)
     finally:
-        try:
-            os.killpg(server.pid, signal.SIGTERM)
-            server.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            os.killpg(server.pid, signal.SIGKILL)
-            server.wait()
-        except ProcessLookupError:
-            server.wait()
+        stop_server(server)
+
+
+def stop_server(server):
+    try:
+        os.killpg(server.pid, signal.SIGTERM)
+        server.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        os.killpg(server.pid, signal.SIGKILL)
+        server.wait()
+    except ProcessLookupError:
+        server.wait()
 
 
 def finish(job):
@@ -172,7 +229,13 @@ def progress(job, stage):
         pass
 
 
+def watermark(job):
+    return ["-vf", "drawtext=text=studio.dollargif.com:x=w-tw-24:y=h-th-24:fontsize=26:fontcolor=white:box=1:boxcolor=black@0.65"] if job["mark"] else []
+
+
 def main(job):
+    if job["action"] == "TextImage":
+        return generate_image(job)
     progress(job, "Preparing shot")
     if job["resume"]:
         urllib.request.urlretrieve(job["resume"], "pass.mp4")
@@ -180,13 +243,16 @@ def main(job):
         for i, source in enumerate(job["inputs"]):
             urllib.request.urlretrieve(source["url"], f"input{i}")
         progress(job, "Running model")
-        if job["action"] in ("Retake", "Extend", "Bridge"):
+        if job["action"] in ("Retake", "Extend", "Bridge", "TextVideo", "ImageVideo"):
             generate(job)
         else:
             finish(job)
         put(job["save"], "pass.mp4")
     progress(job, "Finishing pass")
-    filters = ["-vf", "drawtext=text=studio.dollargif.com:x=w-tw-24:y=h-th-24:fontsize=26:fontcolor=white:box=1:boxcolor=black@0.65"] if job["mark"] else []
+    filters = watermark(job)
+    if job["action"] in ("TextVideo", "ImageVideo"):
+        vf = "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,setsar=1"
+        filters = ["-vf", vf + ("," + filters[1] if filters else "")]
     ff("-i", "pass.mp4", "-t", job["seconds"], *filters, "-c:v", "libx264", "-crf", 15,
        "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", "result.mp4")
     progress(job, "Saving clip")

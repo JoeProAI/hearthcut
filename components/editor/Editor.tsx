@@ -128,7 +128,7 @@ export function Editor() {
             <BookOpen size={18} />
             <span>Docs</span>
           </a>
-          <Session />
+          {!intro && <Session />}
           <button onClick={() => api.fileRef.current?.click()} disabled={!!api.busy} aria-label="Import media">
             <Upload />
             <span>Import</span>

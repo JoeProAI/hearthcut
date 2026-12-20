@@ -21,9 +21,10 @@ export function storage(id: string) {
         expiresIn: 1800,
         unhoistableHeaders: new Set(["if-none-match"]),
       }),
-    exists: async (name: string) => {
+    exists: async (name: string, maxBytes = Infinity) => {
       try {
-        return !!(await client.send(new HeadObjectCommand(object(name)))).ContentLength;
+        const size = (await client.send(new HeadObjectCommand(object(name)))).ContentLength;
+        return !!size && size <= maxBytes;
       } catch {
         return false;
       }

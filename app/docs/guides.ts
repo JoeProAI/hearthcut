@@ -18,7 +18,7 @@ export const guides: Guide[] = [
         "Choose your starting point",
         "Have a video? Select Choose a video · Free. Pick 2 to 30 seconds of video up to 150 MB. For a first run, try a short MP4 with one clear action and a reaction.",
         "Just exploring? Choose Try the sample. Pacific Drift opens with six previews. Hover on desktop or tap a card and press Play. The sample is for practice.",
-        "Starting from a prompt? Open the editor and select Generate a video or Create a keyframe. Studio shows the cost before submission. Generation is optional.",
+        "Starting from a prompt? Select Create a video or Create an image. For video, you can add a JPG, PNG or WebP up to 10 MB as the first frame. Describe the scene, review your balance and choose Generate when available.",
       ],
       [
         "Choose a take",
@@ -49,7 +49,7 @@ export const guides: Guide[] = [
         "Spend the 10 starter credits",
         "Sign in with the email code when account access is available. The first verified account balance includes 10 starter credits. Signing out and back in does not issue another pack.",
         "One Smooth costs 1, one 720p Retake, Extend or Bridge costs 2, a 1080p shot costs 3 and a SeedVR2 upscale costs 4. Two 720p shots plus two smooths and an upscale use exactly 10.",
-        "Starter credits do not pay for Muse. Free cloud jobs have account, network and daily service limits. If paused, keep editing locally or explicitly choose paid credits. A daily refill applies only when shown in your account.",
+        "Create a 5 second 720p video for 2 starter credits or a square image for 1. Select Animate this image to start a separate video. Select Edit in Six Takes to edit a video free. Generation requires an enabled GPU worker and sign in. Starter credits do not pay for premium Muse. Free cloud jobs have account, network and daily service limits. If paused, keep editing locally or explicitly choose paid credits. A daily refill applies only when shown in your account.",
       ],
       [
         "Pay for generation",
