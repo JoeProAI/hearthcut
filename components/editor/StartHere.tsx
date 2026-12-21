@@ -70,8 +70,10 @@ export function StartHere({
       const data = await res.json();
       if (!res.ok) return setInviteMessage(data.error);
       setInvite("");
+      setInviteMessage("");
       window.dispatchEvent(new Event("studio-auth"));
       void api.refreshCredits();
+      if (scene.trim()) enter("video", scene.trim());
     } catch { setInviteMessage("Could not confirm your samples. Check your account before retrying."); }
     finally { setClaiming(false); }
   }
@@ -117,6 +119,7 @@ export function StartHere({
     setClip(file);
   }
   const studioVideo = info.hosted && (!info.crew || info.crew.video);
+  const canJoin = (info.openCrew || !!invite) && !info.owner && !info.crew;
   function generate() {
     const expanded = generator;
     return (
@@ -231,15 +234,10 @@ export function StartHere({
         )}
       </div>
       <main id="tools">
-        {(invite || info.openCrew) && !info.owner && !info.crew && <section className="earlyCrew">
-          <div><strong>{info.openCrew ? "Try Muse Video 2 free" : "Your Launch Crew invitation"}</strong>
-          <p>Verify your email for one clip up to 5 seconds, one Muse Image 2 image and 10 edit credits while the launch budget lasts. Use your own key for more Muse renders.</p></div>
-          <button disabled={claiming} onClick={join}>{info.signedIn ? "Claim free samples" : "Sign in to try it"}</button>
-          {inviteMessage && <p role="status">{inviteMessage}</p>}
-        </section>}
+
         {info.crew && <section className="earlyCrew">
           <div><strong>Launch Crew · Your samples</strong>
-            <p>{info.shots ? (api.creditView?.starterCredits ?? "…") + " GPU edit credits" : "GPU edits pending"} · {info.music ? "15s music sample ready" : info.crew.music ? "Music pending" : "Music used"}</p>
+            <p>{info.crew.video ? "One 5 second video" : "Video used"} · {info.crew.image ? "One image" : "Image used"}</p>
             <p>For longer shots, references or more Muse renders, use a personal key. Your provider bills you.</p>
           </div>
           <button onClick={() => enter(info.hosted && info.crew?.video ? "video" : "key")}>Muse Video 2 · {info.hosted && info.crew.video ? "5s free" : "Your key"}</button>
@@ -292,11 +290,13 @@ export function StartHere({
                 <textarea value={scene} maxLength={4000} rows={4} onChange={event => setScene(event.target.value)}
                   placeholder="Describe the subject, camera movement and sound…" />
               </label>
-              <button className="directMuse" disabled={busy || !scene.trim()}
-                onClick={() => enter(studioVideo ? "video" : "key", scene.trim())}>
-                Continue to Muse Video 2 <ArrowRight size={18} />
+              <button className="directMuse" disabled={busy || claiming || !scene.trim()}
+                onClick={() => canJoin ? void join() : enter(studioVideo ? "video" : "key", scene.trim())}>
+                {canJoin ? claiming ? "Claiming…" : info.signedIn ? "Claim my free Muse shot" : "Sign in for a free Muse shot" : "Continue to Muse Video 2"} <ArrowRight size={18} />
               </button>
-              <div className="sceneCost">{studioVideo ? info.owner ? "Owner access" : info.crew ? "One free sample · Review before generating" : "Review the credit cost before generating" : "Use your Meta or OpenRouter key. Your provider bills you."}</div>
+              <div className="sceneCost">{canJoin ? "Get 5 seconds of video and one image per verified account while the launch budget lasts. No card." : studioVideo ? info.owner ? "Owner access" : info.crew ? "One free sample · Review before generating" : "Review the credit cost before generating" : "Use your Meta or OpenRouter key. Your provider bills you."}</div>
+              {canJoin && <button className="useKey" onClick={() => enter("key", scene.trim())}>Use my Meta or OpenRouter key instead</button>}
+              {inviteMessage && <p role="status">{inviteMessage}</p>}
               <input
                 hidden
                 ref={picker}
@@ -451,9 +451,9 @@ export function StartHere({
                 )
               )}
             </article> : <article>
-              <div><Clapperboard size={19} />Free sample project</div>
+              <div><Clapperboard size={19} />Stock footage project</div>
               <h3>Edit a wave sequence</h3>
-              <p>Explore five cuts and a cover from 12 seconds of surf footage. No account needed.</p>
+              <p>Explore five cuts and a cover from a separate 12 second stock reel. No account needed.</p>
               <button disabled={busy} onClick={() => { setExample(undefined); setClip("sample"); }}>
                 Explore Six Takes <ArrowRight size={15} />
               </button>

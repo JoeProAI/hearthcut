@@ -888,7 +888,7 @@
   border-color: var(--action);
 }
 
-.workspace .project-start .directorTag {color:var(--action);font:600 12px/1.4 var(--mono);letter-spacing:.12em;margin-bottom:10px}
+.workspace .project-start .directorTag {color:var(--action);font:600 12px/1.4 var(--code);letter-spacing:.12em;margin-bottom:10px}
 .workspace .project-start p {margin:10px 0 18px;max-width:460px}
 .workspace .sceneField {display:block;color:#a0eaff;font:600 13px/1.4 var(--body);padding:12px 15px;background:#080d16e8;border:1px solid #415468;border-radius:12px}
 .workspace .sceneField:focus-within {border-color:#9ceaff;box-shadow:0 0 0 2px #9ceaff33}
@@ -903,4 +903,15 @@
  .workspace .premiere .project-start {grid-row:1;padding-top:24px}
  .workspace .premiere .reel-preview {grid-row:2}
  .workspace .premiere .reel-preview:after {background:linear-gradient(180deg,#10141d,transparent 30%)}
+}
+
+.workspace .useKey {font-size:14px;color:#a4eaff;text-decoration:underline;text-underline-offset:4px;margin:0 0 18px}
+.workspace .chapter-bar progress {min-width:0;flex:1}
+@media(max-width:420px){
+ .workspace .reel-preview {padding-inline:10px}
+ .workspace .reel-control{gap:6px}
+ .workspace .reel-name strong{font-size:15px}
+ .workspace .reel-name small{letter-spacing:.06em}
+ .workspace .reel-control .previewToggle{flex:0 0 42px}
+ .workspace .reel-control .try-reel{font-size:13px;padding:0 7px}
 }

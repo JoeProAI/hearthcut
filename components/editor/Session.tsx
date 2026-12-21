@@ -11,7 +11,7 @@ async function browserAuth(config: FirebaseOptions) {
   return { client, sdk };
 }
 export function Session() {
-  const [state, set] = useState<{ firebase?: FirebaseOptions; google?: boolean; signedIn: boolean }>({ signedIn: false });
+  const [state, set] = useState<{ firebase?: FirebaseOptions; google?: boolean; openCrew?: boolean; signedIn: boolean }>({ signedIn: false });
   const [email, address] = useState(""),
     [password, secret] = useState(""),
     [create, signup] = useState(false),
@@ -146,7 +146,7 @@ export function Session() {
             <p>Your current edit stays in this tab.</p>
           ) : (
             <>
-              <p>Verify once for 10 images and 2 videos when Studio generation is available. No card needed.</p>
+              <p>{state.openCrew ? "Verify your email to claim one Muse Video 2 shot and one Muse Image 2 image while the launch budget lasts. No card needed." : "Sign in to access your Studio account. Browser editing is free without an account."}</p>
               {state.google && <button type="button" disabled={busy} onClick={() => void submit("google")}>
                 Continue with Google
               </button>}
