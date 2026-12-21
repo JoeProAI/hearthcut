@@ -96,3 +96,38 @@ test("An enabled editing worker cannot start generation", async () => {
     process.env = original;
   }
 });
+
+import { shotAvailability } from "../lib/shot-config";
+import { canTestPlan } from "../lib/plan-payments";
+
+test("editing workers also need a writable output bucket", () => {
+  const ready = { ...config, ENABLE_COMFY_SHOTS: "true" };
+  assert.deepEqual(shotAvailability(ready), { shots: true, comfy: true });
+  for (const key of ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "STUDIO_BUCKET"]) {
+    assert.deepEqual(shotAvailability({ ...ready, [key]: "" }), { shots: false, comfy: false });
+  }
+});
+
+test("test checkout requires both promised generators, price and measured margin", () => {
+  const before = process.env;
+  try {
+    process.env = {
+      ...config, NODE_ENV: "test", ENABLE_DAYTONA_IMAGE: "true", ENABLE_DAYTONA_VIDEO: "true",
+      VERCEL_ENV: "preview", ENABLE_PLAN_SANDBOX: "true",
+      STRIPE_PLAN_TEST_KEY: "sk_test_example", STRIPE_PLAN_TEST_WEBHOOK_SECRET: "test",
+      STRIPE_TEST_PRICE_CREATOR: "price_example", STUDIO_IMAGE_COST_USD: "0.001",
+      STUDIO_VIDEO_COST_USD: "0.01", STUDIO_OTHER_COST_USD: "0.01",
+    };
+    assert.equal(canTestPlan("creator"), true);
+    for (const key of ["ENABLE_DAYTONA_IMAGE", "ENABLE_DAYTONA_VIDEO", "STRIPE_TEST_PRICE_CREATOR", "STUDIO_IMAGE_COST_USD"]) {
+      const value = process.env[key];
+      delete process.env[key];
+      assert.equal(canTestPlan("creator"), false);
+      process.env[key] = value;
+    }
+    process.env.VERCEL_ENV = "production";
+    assert.equal(canTestPlan("creator"), false);
+  } finally {
+    process.env = before;
+  }
+});

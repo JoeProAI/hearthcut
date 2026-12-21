@@ -29,6 +29,7 @@ export async function POST(r: Request) {
     createHmac("sha256", key)
       .update(JSON.stringify(["studio-muse", w.id, id, job]))
       .digest("hex");
+  let pendingDebit: string | undefined;
   try {
     const store = storage(w.id);
     if (b.id) {
@@ -96,6 +97,7 @@ export async function POST(r: Request) {
           quote.credits,
         );
     if (!settled.ok) return fail(settled.error, settled.limited ? 429 : 402);
+    pendingDebit = job;
     const result = await client.submit(kind, body);
     if (!result.ok) {
       await refundLiveJob(w.id, job);
@@ -111,6 +113,15 @@ export async function POST(r: Request) {
     if (!validJob(data.id)) throw Error();
     return Response.json({ id: data.id, job, signature: sign(data.id, job) });
   } catch {
+    // No image or signed video handle was delivered. Refund once, never resubmit.
+    if (pendingDebit) {
+      try {
+        await refundLiveJob(w.id, pendingDebit, true);
+        return fail("Muse could not deliver the result. Any Studio credits spent were returned.", 502);
+      } catch {
+        return fail("Check your credit history before retrying. Reference " + pendingDebit, 503);
+      }
+    }
     return fail("Muse request incomplete. Check your credit history before retrying.", 502);
   }
 }

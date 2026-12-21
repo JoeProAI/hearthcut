@@ -1,5 +1,5 @@
 import {aceReady} from "@/lib/ace";
-import { planSandbox } from "@/lib/plan-payments";
+import { canTestPlan } from "@/lib/plan-payments";
 import { generationAvailability } from "@/lib/generation";
 import { hostedReady } from "@/lib/studio-access";
 import { shotAvailability } from "@/lib/shot-config";
@@ -18,7 +18,7 @@ export async function GET(r: Request) {
       music: owner && aceReady(),
       history: process.env.ENABLE_BACKGROUND_RENDERS === "true",
       refill: false,
-      sandboxPlans: planSandbox(),
+      sandboxPlans: (["boost", "creator", "pro"] as const).every(canTestPlan),
       watermark: watermarkEnabled(),
       firebase,
       google: process.env.ENABLE_FIREBASE_GOOGLE === "true",

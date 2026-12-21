@@ -1,3 +1,5 @@
+import { generationAvailability } from "./generation";
+import { meetsMargin } from "./pilot";
 import { offers, type Offer } from "./offers";
 
 export function planSandbox() {
@@ -7,6 +9,12 @@ export function planSandbox() {
     !!process.env.STRIPE_PLAN_TEST_KEY?.startsWith("sk_test_") &&
     !!process.env.STRIPE_PLAN_TEST_WEBHOOK_SECRET
   );
+}
+// Keep webhook fulfillment independent of temporary worker outages.
+export function canTestPlan(id: Exclude<Offer, "free">) {
+  const { createImage, createVideo } = generationAvailability();
+  return planSandbox() && createImage && createVideo && meetsMargin(id) &&
+    /^price_[a-zA-Z0-9]+$/.test(process.env["STRIPE_TEST_PRICE_" + id.toUpperCase()] ?? "");
 }
 export function planId(id: unknown): id is Exclude<Offer, "free"> {
   return id === "boost" || id === "creator" || id === "pro";
@@ -71,6 +79,9 @@ export function decodeGrant(event: EventBody) {
       !line ||
       o.lines?.has_more ||
       o.lines?.data.length !== 1 ||
+      !Number.isSafeInteger(line.period?.start) ||
+      !Number.isSafeInteger(line.period?.end) ||
+      line.period.start <= 0 || line.period.end <= line.period.start ||
       line.quantity !== 1 ||
       line.pricing?.price_details?.price !== priceId(id)
     )
@@ -79,6 +90,7 @@ export function decodeGrant(event: EventBody) {
   }
   if (
     id !== "boost" ||
+    !Number.isSafeInteger(o.created) || o.created <= 0 ||
     o.mode !== "payment" ||
     o.payment_status !== "paid" ||
     o.amount_total !== amount ||

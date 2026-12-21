@@ -83,13 +83,29 @@ export function Session() {
         say(result.error || "Sign in failed.");
         return;
       }
-      set({ ...state, signedIn: !state.signedIn });
+      // Mobile privacy settings can discard the session cookie after a successful POST.
+      secret("");
+      const check = await fetch("/api/session", { cache: "no-store", credentials: "same-origin" });
+      const confirmed = check.ok && (await check.json());
+      if (confirmed?.signedIn !== !state.signedIn) {
+        say(state.signedIn ? "Sign out could not be confirmed. Try again." :
+          "Studio could not save your sign in. Open this page in Safari or Chrome and allow cookies.");
+        return;
+      }
+      set(confirmed);
       address("");
       secret("");
       signup(false);
       window.dispatchEvent(new CustomEvent("studio-auth", { detail: { logout: state.signedIn } }));
       dialog.current?.close();
-    } catch {
+    } catch (error) {
+      const code = (error as { code?: string })?.code;
+      if (kind === "google") {
+        if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") return;
+        say(code === "auth/unauthorized-domain" ? "Google sign in is unavailable on this domain. Use email instead." :
+          "Google sign in could not open. Try Safari or Chrome, or use email below.");
+        return;
+      }
       say(
         create
           ? "Check your email and password, or sign in if you already have an account."
@@ -107,7 +123,7 @@ export function Session() {
       </button>
       <dialog
         ref={dialog}
-        className="access"
+        className="access studioLogin"
         aria-labelledby="accountTitle"
         onClose={() => {
           secret("");

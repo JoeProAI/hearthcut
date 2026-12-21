@@ -4,6 +4,7 @@ export function shotAvailability(env: Record<string, string | undefined> = proce
     env.ENABLE_STUDIO_SHOTS === "true" &&
     env.DAYTONA_API_KEY &&
     env.DAYTONA_WEIGHT_VOLUME_ID &&
+    env.STUDIO_BUCKET && env.AWS_ACCESS_KEY_ID && env.AWS_SECRET_ACCESS_KEY &&
     (env.NEON_DATABASE_URL || env.DATABASE_URL)
   );
   return {
@@ -11,10 +12,7 @@ export function shotAvailability(env: Record<string, string | undefined> = proce
     comfy: !!(
       ready &&
       env.ENABLE_COMFY_SHOTS === "true" &&
-      env.STUDIO_COMFY_IMAGE &&
-      env.STUDIO_BUCKET &&
-      env.AWS_ACCESS_KEY_ID &&
-      env.AWS_SECRET_ACCESS_KEY
+      env.STUDIO_COMFY_IMAGE
     ),
   };
 }

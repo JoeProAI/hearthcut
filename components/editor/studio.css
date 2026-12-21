@@ -1323,3 +1323,17 @@ body:has(.takes-room[open]) { overflow: hidden; }
 .studio .composer textarea {resize:vertical}
 .studio .composer .scoreChoices {display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .studio .composer .scoreChoices button:not(.btn){font-size:14px;padding:10px}
+
+dialog.access.studioLogin {
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+dialog.access.studioLogin form { grid-template-columns: minmax(0, 1fr); }
+dialog.access.studioLogin form button { min-height: 44px; }
+dialog.access.studioLogin form button:first-child {
+  min-width: 44px;
+  top: 2px;
+  right: 2px;
+}
+dialog.access.studioLogin h2 { padding-right: 28px; }
