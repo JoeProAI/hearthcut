@@ -68,11 +68,11 @@ export function ReelPreview({ open }: { open: () => void }) {
           </button>
         )}
         <div className="reel-name">
-          <small>SAMPLE REEL</small>
+          <small>STOCK FOOTAGE</small>
           <strong>Pacific Drift</strong>
         </div>
         <button className="try-reel" onClick={open}>
-          Try sample <ArrowUpRight size={17} />
+          Edit sample <ArrowUpRight size={17} />
         </button>
       </div>
       <div className="chapter-bar">

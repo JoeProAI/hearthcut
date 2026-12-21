@@ -46,8 +46,10 @@ export function ShotPanel({
   open,
   active,
   initialMode,
+  initialPrompt = "",
   personalKey = false,
 }: {
+  initialPrompt?: string;
   personalKey?: boolean;
   initialMode?: "video" | "image" | "ltx";
   active: boolean;
@@ -123,7 +125,7 @@ export function ShotPanel({
 
   const [mode, modeSet] = useState<string>(initialMode ?? "ltx"),
     [action, choose] = useState<Shot>("Retake"),
-    [prompt, describe] = useState(""),
+    [prompt, describe] = useState(initialPrompt),
     [hd, quality] = useState(false),
     [seconds, length] = useState(5);
   const [paid, setPaid] = useState(false);

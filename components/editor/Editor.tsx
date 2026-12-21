@@ -63,7 +63,9 @@ export function Editor() {
     }
     if (params.has("checkout") || params.get("editor") === "1") setIntro(false);
   }, []);
-  function enter(mode: typeof destination) {
+  const [draft, setDraft] = useState({ text: "", revision: 0 });
+  function enter(mode: typeof destination, text = "") {
+    setDraft(prev => ({text, revision: prev.revision + 1}));
     setIntro(false);
     setDestination(mode);
     window.scrollTo(0,0);
@@ -114,6 +116,7 @@ export function Editor() {
           </a>
           <button aria-label="Start" disabled={!!api.busy} onClick={() => {
             if (api.playing) api.togglePlay();
+            setDraft(prev => ({ ...prev, text: "" }));
             setIntro(true);
             window.scrollTo(0,0);
           }}><ArrowLeft size={14}/><span> Studio home</span></button>
@@ -233,7 +236,7 @@ export function Editor() {
             <ArrowLeft size={16}/> Back to timeline
           </button>
           <div className="pane" hidden={panel !== 0}>
-            <ShotPanel key={destination} api={api} open={open} active={!intro && panel === 0}
+            <ShotPanel key={destination + draft.revision} initialPrompt={draft.text} api={api} open={open} active={!intro && panel === 0}
               personalKey={destination === "key" || destination === "keyImage"}
               initialMode={destination === "keyImage" || destination === "image" ? "image" : destination === "key" ? "video" : destination === "ltx" || destination === "video" ? destination : undefined} />
           </div>

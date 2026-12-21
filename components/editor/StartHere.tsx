@@ -36,8 +36,9 @@ export function StartHere({
   enter,
 }: {
   api: EditorController;
-  enter: (mode: "editor" | "music" | "key" | "keyImage" | "image" | "video" | "ltx" | "export") => void;
+  enter: (mode: "editor" | "music" | "key" | "keyImage" | "image" | "video" | "ltx" | "export", prompt?: string) => void;
 }) {
+  const [scene, setScene] = useState("At water level, glide inside a curling turquoise wave. Sunset pours through the lip like amber glass. The camera slips out into open ocean as spray hits the lens. One continuous shot, natural surf, no music.");
   const [generator, reveal] = useState(false);
   const [day, setDay] = useState(0);
   useEffect(() => {
@@ -115,6 +116,7 @@ export function StartHere({
     setExample(selected === undefined ? undefined : { index: selected });
     setClip(file);
   }
+  const studioVideo = info.hosted && (!info.crew || info.crew.video);
   function generate() {
     const expanded = generator;
     return (
@@ -124,7 +126,7 @@ export function StartHere({
         aria-controls={expanded ? "creation-options" : undefined}
         onClick={() => reveal(!expanded)}
       >
-        <WandSparkles size={17} /> Generate with AI
+        <WandSparkles size={17} /> More AI tools
       </button>
     );
   }
@@ -283,8 +285,18 @@ export function StartHere({
         ) : (
           <section className="premiere">
             <div className="project-start">
-              <h1>Start a project</h1>
-              <p>Upload a short clip or try Pacific Drift. Get five edits and a cover, then save a video, GIF or PNG for free.</p>
+              <div className="directorTag">TEXT TO VIDEO · 5 SEC</div>
+              <h1>Muse Video 2</h1>
+              <p>Describe a shot. Generate it, then cut it into a reel right here.</p>
+              <label className="sceneField">Shot direction
+                <textarea value={scene} maxLength={4000} rows={4} onChange={event => setScene(event.target.value)}
+                  placeholder="Describe the subject, camera movement and sound…" />
+              </label>
+              <button className="directMuse" disabled={busy || !scene.trim()}
+                onClick={() => enter(studioVideo ? "video" : "key", scene.trim())}>
+                Continue to Muse Video 2 <ArrowRight size={18} />
+              </button>
+              <div className="sceneCost">{studioVideo ? info.owner ? "Owner access" : info.crew ? "One free sample · Review before generating" : "Review the credit cost before generating" : "Use your Meta or OpenRouter key. Your provider bills you."}</div>
               <input
                 hidden
                 ref={picker}
@@ -307,9 +319,7 @@ export function StartHere({
                   Upload video
                 </button>
                 {generate()}
-                {!info.crew && <button disabled={busy} onClick={() => enter(info.hosted ? "video" : "key")}>
-                  Muse Video 2 · {info.hosted ? info.owner ? "Owner" : "Credits" : "Your key"}
-                </button>}
+
               </div>
               {options()}
               <small>
@@ -330,7 +340,7 @@ export function StartHere({
           <>
             <section className="bench" aria-label="Quick tools">
               <div className="bench-title">
-                <h2>Quick tools</h2>
+                <h2>Edit your footage</h2>
                 <button onClick={() => enter("editor")}>
                   <Film size={17} /> {api.demo ? "Full editor" : "Resume edit"} <ArrowRight size={16} />
                 </button>
@@ -396,7 +406,7 @@ export function StartHere({
         <FreeStrip />
         <section id={info.createImage && info.createVideo ? undefined : "plans"} className="costs" aria-label="Free and paid features">
           <div className="cost-title">
-            <h2>What can I make for free?</h2>
+            <h2>What’s included?</h2>
             {info.createImage && info.createVideo && <a href="/docs/credits" target="_blank" rel="noreferrer">
               Credit calculator <ArrowRight size={14} />
             </a>}
@@ -442,10 +452,10 @@ export function StartHere({
               )}
             </article> : <article>
               <div><Clapperboard size={19} />Free sample project</div>
-              <h3>Make a reply GIF in seconds</h3>
-              <p>Try Pacific Drift. Pick Reply loop, then Download GIF. No upload or account needed.</p>
-              <button disabled={busy} onClick={() => { setExample({ index: 2 }); setClip("sample"); }}>
-                Try the reply loop <ArrowRight size={15} />
+              <h3>Edit a wave sequence</h3>
+              <p>Explore five cuts and a cover from 12 seconds of surf footage. No account needed.</p>
+              <button disabled={busy} onClick={() => { setExample(undefined); setClip("sample"); }}>
+                Explore Six Takes <ArrowRight size={15} />
               </button>
             </article>}
             <article>

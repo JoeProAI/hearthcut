@@ -887,3 +887,20 @@
   color: var(--action);
   border-color: var(--action);
 }
+
+.workspace .project-start .directorTag {color:var(--action);font:600 12px/1.4 var(--mono);letter-spacing:.12em;margin-bottom:10px}
+.workspace .project-start p {margin:10px 0 18px;max-width:460px}
+.workspace .sceneField {display:block;color:#a0eaff;font:600 13px/1.4 var(--body);padding:12px 15px;background:#080d16e8;border:1px solid #415468;border-radius:12px}
+.workspace .sceneField:focus-within {border-color:#9ceaff;box-shadow:0 0 0 2px #9ceaff33}
+.workspace .sceneField textarea {display:block;width:100%;color:#edf4ff;font:450 16px/1.44 var(--body);resize:vertical;border:0;background:transparent;outline:none;padding:0;margin:6px 0 0;min-height:110px}
+.workspace .directMuse {display:flex;align-items:center;justify-content:center;gap:10px;margin-top:12px;width:100%;min-height:50px;color:#091119;background:var(--action);border-radius:10px;font:750 16px/1.2 var(--body)}
+.workspace .directMuse:hover {background:#caf5ff}
+.workspace .sceneCost {color:#c4d1df;font:500 14px/1.45 var(--body);margin:10px 0 19px}
+.workspace .project-actions button:first-child {background:transparent;color:#eaf6ff;border-color:#465566}
+.workspace .project-actions button:first-child:hover {color:#071119}
+.workspace .project-start > small {margin-top:12px}
+@media(max-width:880px){
+ .workspace .premiere .project-start {grid-row:1;padding-top:24px}
+ .workspace .premiere .reel-preview {grid-row:2}
+ .workspace .premiere .reel-preview:after {background:linear-gradient(180deg,#10141d,transparent 30%)}
+}
