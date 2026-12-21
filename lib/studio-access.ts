@@ -11,9 +11,9 @@ export function verifiedOwner(
   );
 }
 
-export function hostedReady(owner: boolean, env: Record<string, string | undefined> = process.env) {
+export function hostedReady(owner: boolean, env: Record<string, string | undefined> = process.env, invited = false) {
   return !!(
-    (env.ENABLE_HOSTED_MUSE === "true" || (owner && env.ENABLE_TEAM_MUSE === "true")) &&
+    ((invited && env.ENABLE_X_CREW === "true") || env.ENABLE_HOSTED_MUSE === "true" || (owner && env.ENABLE_TEAM_MUSE === "true")) &&
     env.OPENROUTER_API_KEY &&
     (env.NEON_DATABASE_URL || env.DATABASE_URL) &&
     env.STUDIO_BUCKET &&

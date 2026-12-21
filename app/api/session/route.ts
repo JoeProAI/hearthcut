@@ -6,16 +6,19 @@ import { shotAvailability } from "@/lib/shot-config";
 import { ipKey, watermarkEnabled } from "@/lib/crew";
 import { allowBurst } from "@/lib/limits";
 import { auth, verifyShortSession, firebaseConfig, firebaseWorkspace, workspaceIdFrom } from "@/lib/workspace";
-import { readAccount } from "@/lib/billing-store";
+import { crewStatus, readAccount } from "@/lib/billing-store";
 import { cookies } from "next/headers";
 export async function GET(r: Request) {
   const w = await workspaceIdFrom(r);
   const owner = "id" in w && w.owner === true;
   const firebase = firebaseConfig();
+  const crew = !owner && "id" in w && w.person && process.env.ENABLE_X_CREW === "true"
+    ? await crewStatus(w.id) : null;
   return Response.json(
     {
       owner,
-      music: owner && aceReady(),
+      crew,
+      music: (owner || !!crew?.music) && aceReady(),
       history: process.env.ENABLE_BACKGROUND_RENDERS === "true",
       refill: false,
       sandboxPlans: (["boost", "creator", "pro"] as const).every(canTestPlan),
@@ -24,7 +27,7 @@ export async function GET(r: Request) {
       google: process.env.ENABLE_FIREBASE_GOOGLE === "true",
       enabled: !!firebase,
       signedIn: "id" in w,
-      hosted: !!firebase && hostedReady(owner),
+      hosted: !!firebase && hostedReady(owner, process.env, !!crew),
       ...(firebase ? shotAvailability() : { shots: false, comfy: false }),
       ...generationAvailability(),
     },

@@ -1,3 +1,6 @@
+import { allowedSample } from "@/lib/invites";
+import { ipKey } from "@/lib/crew";
+import { reserveSample, crewStatus } from "@/lib/billing-store";
 import { hostedReady } from "@/lib/studio-access";
 import { workspaceIdFrom } from "@/lib/workspace";
 import { storage } from "@/lib/media";
@@ -11,7 +14,7 @@ const fail = (error: string, status = 400) => Response.json({ error }, { status 
 export async function POST(r: Request) {
   const key = process.env.OPENROUTER_API_KEY;
   if (
-    (process.env.ENABLE_HOSTED_MUSE !== "true" && process.env.ENABLE_TEAM_MUSE !== "true") ||
+    (process.env.ENABLE_HOSTED_MUSE !== "true" && process.env.ENABLE_TEAM_MUSE !== "true" && process.env.ENABLE_X_CREW !== "true") ||
     !key ||
     !(process.env.NEON_DATABASE_URL || process.env.DATABASE_URL) ||
     r.headers.get("origin") !== new URL(r.url).origin ||
@@ -21,7 +24,8 @@ export async function POST(r: Request) {
     return fail("Hosted Muse is unavailable.", 403);
   const w = await workspaceIdFrom(r);
   if ("error" in w || !w.person) return fail("Sign in to generate with Studio.", 401);
-  if (!hostedReady(w.owner === true)) return fail("Studio generation is unavailable.", 403);
+  const crew = !w.owner && process.env.ENABLE_X_CREW === "true" ? await crewStatus(w.id) : null;
+  if (!hostedReady(w.owner === true, process.env, !!crew)) return fail("Studio generation is unavailable.", 403);
   const b = await r.json().catch(() => null);
   if (b?.hosted !== true) return fail("Use a personal key directly with OpenRouter.", 403);
   const client = router(key);
@@ -61,6 +65,10 @@ export async function POST(r: Request) {
       [...videos, ...(previous ? [previous] : [])].some((n) => !/[.](mp4|mov)$/.test(n))
     )
       return fail("Check your inputs.");
+    if (b.sample === true && (!crew || !allowedSample(kind, count,
+        images.length + videos.length + audios.length + (previous ? 1 : 0))))
+      return fail("Try one image or up to five seconds of video from text. Use your own key for references.", 403);
+    if (crew && b.sample !== true) return fail("Select your personal key for additional Muse renders.", 403);
     const sources = await Promise.all<string>(videos.map(store.get));
     const prior = previous ? await store.get(previous) : undefined;
     const quote = museQuote(
@@ -69,7 +77,7 @@ export async function POST(r: Request) {
       await Promise.all(sources.map(inspectVideo)),
       prior ? await inspectVideo(prior) : 0,
     );
-    if (b.units !== quote.units || b.credits !== (w.owner ? 0 : quote.credits))
+    if (b.units !== quote.units || b.credits !== (w.owner || crew ? 0 : quote.credits))
       return fail("Estimate changed. Check your inputs.");
     const body = museBody({
       kind,
@@ -83,7 +91,9 @@ export async function POST(r: Request) {
       previous: prior,
     });
     const job = crypto.randomUUID();
-    const settled = w.owner
+    const settled = crew
+      ? await reserveSample(w.id, kind, job, ipKey(r))
+      : w.owner
       ? await reserveOwnerRun(w, job, "Muse " + kind, quote.credits, b.credits)
       : await commitLiveJob(
           w.id,
@@ -96,7 +106,7 @@ export async function POST(r: Request) {
           job,
           quote.credits,
         );
-    if (!settled.ok) return fail(settled.error, settled.limited ? 429 : 402);
+    if (!settled.ok) return fail(settled.error, "limited" in settled && settled.limited ? 429 : 402);
     pendingDebit = job;
     const result = await client.submit(kind, body);
     if (!result.ok) {

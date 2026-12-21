@@ -130,6 +130,7 @@ export function ShotPanel({
   const [config, configure] = useState({
       refill: false,
       hosted: false,
+      crew: null as null | { image: boolean; video: boolean },
       enabled: false,
       owner: false,
       signedIn: false,
@@ -178,6 +179,8 @@ export function ShotPanel({
     spec = shotQuote(action, hd),
     finish = local && spec.finish;
   const owner = config.owner && config.signedIn;
+  const trial = !local && hosted && !owner && !!config.crew;
+  const sampleReady = config.crew?.[image ? "image" : "video"];
   const provider = meta && !hosted ? "Meta" : "OpenRouter";
   const duration = target ? target.end - target.start : 0;
   const selected = refs.filter((r) => !image || r.kind === "images");
@@ -201,7 +204,10 @@ export function ShotPanel({
       if (previous && videos.length) invalid = "For an extension, remove other video references.";
       else if (hosted && config.enabled && !config.signedIn) invalid = "Sign in to check your Studio access.";
       else if (hosted && !config.hosted) invalid = "Studio generation unavailable.";
-      else if (hosted && !owner && (!api.creditView || api.creditView.credits < quote.credits))
+      else if (trial && !sampleReady) invalid = "Sample used. Choose a Meta or OpenRouter key to continue.";
+      else if (trial && (selected.length || (image ? count !== 1 : seconds > 5)))
+        invalid = "Use text only for your sample. Choose a personal key for more.";
+      else if (hosted && !owner && !trial && (!api.creditView || api.creditView.credits < quote.credits))
         invalid = "Muse uses paid credits. Welcome generations are separate.";
       else if (!hosted && !hasKey)
         invalid = meta ? "Enter a Meta developer key for Muse." : "Use an OpenRouter key starting with sk-or-.";
@@ -320,7 +326,8 @@ export function ShotPanel({
             ...request,
             hosted: true,
             units: quote?.units,
-            credits: owner ? 0 : quote?.credits,
+            sample: trial,
+            credits: owner || trial ? 0 : quote?.credits,
           });
           if (!image) {
             const ticket = { id: result.id, signature: result.signature, job: result.job, hosted: true };
@@ -356,6 +363,11 @@ export function ShotPanel({
     } finally {
       wait(false);
       if (local || hosted) void api.refreshCredits();
+      if (trial) {
+        const fresh = await fetch("/api/session", { cache: "no-store" }).then(r => r.json()).catch(() => null);
+        if (fresh) configure(fresh);
+        if (!fresh?.crew?.[image ? "image" : "video"]) pro(false);
+      }
     }
   }
   const free = !paid;
@@ -565,7 +577,7 @@ export function ShotPanel({
                   setMeta(e.target.value === "meta");
                 }}
               >
-                <option value="studio" disabled={!config.hosted}>{!config.hosted?"Studio · Unavailable":owner ? "Studio · Owner access" : "Studio · Paid Studio credits"}</option>
+                <option value="studio" disabled={!config.hosted}>{!config.hosted?"Studio · Unavailable":owner ? "Studio · Owner access" : config.crew ? "Launch Crew · Free sample" : "Studio · Paid Studio credits"}</option>
                 <option value="meta">My Meta developer key</option>
                 <option value="router">My OpenRouter key</option>
               </select>
@@ -582,13 +594,13 @@ export function ShotPanel({
                   {owner
                     ? "Owner access · 0 credits"
                     : image
-                      ? "1 Studio credit per request of up to 5 images"
-                      : "1 Studio credit per billed second"}
+                      ? trial ? "One free Muse Image 2 image" : "1 Studio credit per request of up to 5 images"
+                      : trial ? "One free Muse Video 2 clip · 4 or 5 seconds" : "1 Studio credit per billed second"}
                 </strong>
                 <small>
                   {owner
                     ? "Studio covers this request through OpenRouter."
-                    : "Studio pays OpenRouter. This uses your paid Studio balance. Your free image and video allowances stay untouched."}
+                    : trial ? "Text only through OpenRouter. No paid credits. Select a personal key for the full controls." : "Studio pays OpenRouter. This uses your paid Studio balance. Your free image and video allowances stay untouched."}
                 </small>
                 {config.enabled && !config.signedIn ? (
                   <button
@@ -599,7 +611,7 @@ export function ShotPanel({
                     Sign in to Studio
                   </button>
                 ) : (
-                  !owner && (
+                  !owner && !trial && (
                     <button type="button" className="btn btn-ghost" onClick={() => api.setCreditsOpen(true)}>
                       Compare free and paid options
                     </button>
@@ -826,7 +838,7 @@ export function ShotPanel({
                   "s billed"}{" "}
               ·{" "}
               {hosted
-                ? owner
+                ? owner || trial
                   ? "0 credits"
                   : quote.credits +
                     (quote.credits===1?" paid Studio credit":" paid Studio credits") +

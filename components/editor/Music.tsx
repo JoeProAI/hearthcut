@@ -28,6 +28,7 @@ export function Music({ api, done }: { api: EditorController; done: () => void }
   const [style, pick] = useState(0),
     [bpm, tempo] = useState<number>(112),
     [drop, cue] = useState(0);
+  const [sample, setSample] = useState(false);
   const [ready, available] = useState(false),
     [cloud, host] = useState(false);
   const [takes, save] = useState<Take[]>([]),
@@ -46,7 +47,7 @@ export function Music({ api, done }: { api: EditorController; done: () => void }
   const words = tagged ? tags : mode === "vocal" ? lyrics : "";
   const invalid =
     cloud &&
-    (!prompt.trim() || seconds < 2 || (tagged ? !tagsOnly(tags) : mode === "vocal" && !lyrics.trim()));
+    (!prompt.trim() || seconds < 2 || (sample && seconds > 15) || (tagged ? !tagsOnly(tags) : mode === "vocal" && !lyrics.trim()));
   useEffect(() => {
     const abort = new AbortController();
     controller.current = abort;
@@ -54,6 +55,8 @@ export function Music({ api, done }: { api: EditorController; done: () => void }
       fetch("/api/session", { signal: abort.signal, cache: "no-store" })
         .then((r) => r.json())
         .then((s) => {
+          setSample(!!s.crew && !s.owner);
+          if (s.crew && s.music) setSeconds(n => Math.min(15,n));
           available(!!s.music);
           host(!!s.music);
         })
@@ -153,6 +156,7 @@ export function Music({ api, done }: { api: EditorController; done: () => void }
       });
       const result = await res.json();
       if (!res.ok) throw Error(result.error || "Could not render.");
+      if (sample) { available(false); host(false); }
       const audio = await fetch(result.url, { signal });
       if (!audio.ok) throw Error("Could not load the generated audio.");
       const context = new OfflineAudioContext(2, 1, rate);
@@ -168,7 +172,7 @@ export function Music({ api, done }: { api: EditorController; done: () => void }
   return (
     <section className="composer">
       <h2>Make music</h2>
-      {ready && (
+      {ready && !sample && (
         <details>
           <summary>Listen to the ACE Step test</summary>
           <p>12 seconds · 96 BPM · Moody electronic beat with electric piano and sub bass</p>
@@ -191,7 +195,7 @@ export function Music({ api, done }: { api: EditorController; done: () => void }
           <label>
             Sound engine
             <select value={cloud ? "ace" : "local"} onChange={(e) => host(e.target.value === "ace")}>
-              <option value="ace">ACE Step 1.5 · Owner pilot</option>
+              <option value="ace">ACE Step 1.5 · {sample ? "Free sample" : "Owner pilot"}</option>
               <option value="local">Timing sketch · Free</option>
             </select>
           </label>
@@ -212,7 +216,7 @@ export function Music({ api, done }: { api: EditorController; done: () => void }
         </label>
         <p>
           {cloud
-            ? "Your prompt and lyrics go to a private GPU. Footage stays here. Owner render limits apply."
+            ? sample ? "One free ACE Step track up to 15 seconds. Only your prompt and lyrics go to the GPU." : "Your prompt and lyrics go to a private GPU. Footage stays here. Owner render limits apply."
             : "Free timing sketch with basic browser sounds. Import a finished song for your final mix."}
         </p>
         <button disabled={videoSpan < 0.5} onClick={scan}>
@@ -354,6 +358,7 @@ export function Music({ api, done }: { api: EditorController; done: () => void }
         >
           Match {target ? "audio clip" : "video"} · {Math.min(duration, 60).toFixed(2)}s
         </button>
+        {cloud && sample && seconds > 15 && <p>Shorten your sample to 15 seconds.</p>}
         {cloud && seconds < 2 && <p>ACE Step needs at least 2 seconds.</p>}
         <button className="btn btn-cyan" disabled={invalid} onClick={render}>
           {pending ||

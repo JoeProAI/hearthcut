@@ -20,6 +20,7 @@ export interface LedgerEntry {
   at: string;
   watermark?: boolean;
   computeStarted?: boolean;
+  sample?: Sample;
   ownerUnits?: number;
   bucket?: string;
   resource?: Resource;
@@ -33,6 +34,7 @@ export interface LedgerEntry {
 }
 
 interface WorkspaceAccount {
+  invited?: boolean;
   workspaceId: string;
   credits: number;
   starterCredits: number;
@@ -42,6 +44,7 @@ interface WorkspaceAccount {
 }
 
 interface BillingFile {
+  invites?: Record<string,string>;
   workspaces: Record<string, WorkspaceAccount>;
   sessions: Record<string, { workspaceId: string; packId: PackId; entryId: string }>;
   pending: Record<string, { workspaceId: string; packId: PackId }>;
@@ -67,6 +70,7 @@ function readFile(): BillingFile {
   try {
     const parsed = JSON.parse(readFileSync(filePath(), "utf8")) as Partial<BillingFile>;
     return {
+      invites: parsed.invites ?? {},
       workspaces: parsed.workspaces ?? {},
       sessions: parsed.sessions ?? {},
       pending: parsed.pending ?? {},
@@ -206,7 +210,7 @@ async function transact<T>(
     }
     const result = fn(data);
     for (const entry of account.ledger.slice(before)) {
-      if (entry.freeCost && entry.jobId && crewIp) await reserveCrew(sql,workspace,crewIp,entry.jobId,entry.freeCost);
+      if (entry.freeCost && entry.jobId && crewIp) await reserveCrew(sql,workspace,crewIp,entry.jobId,entry.freeCost, !entry.sample || entry.sample === "music");
       if (entry.kind === "starter" && entry.jobId && crewIp)
         await reserveCrew(sql, workspace, crewIp, entry.jobId, -entry.credits);
       if (entry.kind === "refund" && entry.jobId && !entry.computeStarted)
@@ -435,6 +439,11 @@ export function refundLiveJob(workspaceId: string, jobId: string, computeStarted
     if (!account) return;
     if (account.ledger.some((entry) => entry.jobId === jobId && entry.kind === "refund")) return;
     const generation = account.ledger.find(e=>e.jobId===jobId && e.kind==="generation");
+    if (generation?.sample) {
+      account.ledger.push({ id: randomBytes(8).toString("hex"), at: new Date().toISOString(),
+        kind: "refund", credits: 0, jobId, computeStarted, note: "Sample failed. Check remaining access." });
+      return;
+    }
     if(generation?.bucket && generation.resource){
       returnUnit(account.bundles??[],generation.bucket,generation.resource);
       account.ledger.push({id:randomBytes(8).toString("hex"),at:new Date().toISOString(),kind:"refund",
@@ -505,4 +514,56 @@ export async function settlePilot(workspace:string,job:string,action:string,elap
   const micros = Math.min(holdMicros,gpuMicros(Math.ceil(elapsedMs/1000)));
   await db`UPDATE studio_entries SET entry=${JSON.stringify({micros,pending:false,action,elapsedMs})}::text::jsonb
     WHERE id=${"pilot:"+job} AND workspace=${workspace} AND entry->>'pending'='true'`;
+}
+
+export type Sample = "image" | "video" | "music";
+
+export function claimInvite(workspace: string, session: string) {
+  if (!workspace.startsWith("firebase:") || !/^crew:[a-f0-9]{64}$/.test(session)) return false;
+  return transact(workspace, data => {
+    const a = accountOf(data, workspace);
+    if (a.invited || data.invites?.[session] || data.sessions[session]) return false;
+    const id = randomBytes(8).toString("hex");
+    a.invited = true;
+    a.starterCredits += 10;
+    a.ledger.push({ id, at: new Date().toISOString(), kind: "allowance", credits: 10,
+      sessionId: session, note: "X Launch Crew · 10 GPU edit credits and three samples" });
+    // Postgres enforces session_id uniqueness. The local ledger uses this separate index.
+    (data.invites ??= {})[session] = workspace;
+    return true;
+  }, session);
+}
+
+function remainingSamples(a: WorkspaceAccount) {
+  return a.invited ? sampleBalance(a.ledger) : null;
+}
+export function sampleBalance(ledger: Pick<LedgerEntry,"sample" | "jobId" | "kind">[]) {
+  const remaining = (key: Sample) => {
+    const used = ledger.filter(e => e.sample === key);
+    // One successful use, with at most one replacement following a failed job.
+    return used.length < 2 && used.every(e => ledger.some(r => r.kind === "refund" && r.jobId === e.jobId));
+  };
+  return { image: remaining("image"), video: remaining("video"), music: remaining("music") };
+}
+export function crewStatus(workspace: string) {
+  return transact(workspace, data => remainingSamples(accountOf(data, workspace)));
+}
+export async function reserveSample(workspace: string, key: Sample, job: string, ip: string | null) {
+  if (process.env.ENABLE_X_CREW !== "true" || !workspace.startsWith("firebase:") || !ip ||
+      !(process.env.NEON_DATABASE_URL || process.env.DATABASE_URL))
+    return { ok: false as const, error: "Verified Launch Crew access required." };
+  try {
+    return await transact(workspace, data => {
+      const a = accountOf(data, workspace);
+      if (!remainingSamples(a)?.[key] || a.ledger.some(e => e.jobId === job))
+        return { ok: false as const, error: "Sample unavailable. No paid credits were used." };
+      a.ledger.push({ id: randomBytes(8).toString("hex"), at: new Date().toISOString(), kind: "generation",
+        sample: key, jobId: job, credits: 0, freeCost: key === "video" ? 5 : key === "image" ? 1 : 2,
+        note: "X Launch Crew · " + key + " sample" });
+      return { ok: true as const };
+    }, undefined, ip);
+  } catch (e) {
+    if (e instanceof CrewLimit) return { ok: false as const, error: e.message, limited: true };
+    throw e;
+  }
 }

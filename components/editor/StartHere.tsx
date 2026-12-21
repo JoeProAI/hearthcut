@@ -50,6 +50,30 @@ export function StartHere({
   const [busy, lock] = useState(false);
   const [reference, setReference] = useState<File | null>(null);
   const [clip, setClip] = useState<File | "sample" | null>(null);
+  const [invite, setInvite] = useState("");
+  const [claiming, setClaiming] = useState(false);
+  const [inviteMessage, setInviteMessage] = useState("");
+  useEffect(() => {
+    const token = /^#crew=([0-9a-f]{48})$/.exec(location.hash)?.[1];
+    if (token) {
+      setInvite(token);
+      history.replaceState(history.state, "", location.pathname + location.search);
+    }
+  }, []);
+  async function join() {
+    if (!info.signedIn) return window.dispatchEvent(new Event("studio-sign-in"));
+    setClaiming(true);
+    try {
+      const res = await fetch("/api/crew", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: invite }) });
+      const data = await res.json();
+      if (!res.ok) return setInviteMessage(data.error);
+      setInvite("");
+      window.dispatchEvent(new Event("studio-auth"));
+      void api.refreshCredits();
+    } catch { setInviteMessage("Could not confirm this invitation. Check your account before retrying."); }
+    finally { setClaiming(false); }
+  }
   const [info, setInfo] = useState({
     enabled: false,
     shots: false,
@@ -59,6 +83,8 @@ export function StartHere({
     history: false,
     watermark: false,
     sandboxPlans: false,
+    crew: null as null | { video: boolean; image: boolean; music: boolean },
+    music: false,
     hosted: false,
     owner: false,
   });
@@ -115,7 +141,7 @@ export function StartHere({
             : info.hosted
               ? info.owner
                 ? "Owner access"
-                : "Muse · Paid credits"
+                : info.crew ? (info.crew[kind] ? "Launch Crew · Free sample" : "Muse · Your key") : "Muse · Paid credits"
               : "Muse · Your key · Provider fees may apply";
           return (
             <button
@@ -202,6 +228,21 @@ export function StartHere({
         )}
       </div>
       <main id="tools">
+        {invite && !info.crew && <section className="earlyCrew">
+          <div><strong>Your Launch Crew invitation</strong>
+          <p>Verify your email to claim a Muse Video 2 clip, a Muse Image 2 image, a music sample and 10 GPU edit credits. Availability depends on the active preview.</p></div>
+          <button disabled={claiming} onClick={join}>{info.signedIn ? "Claim invitation" : "Sign in to claim"}</button>
+          {inviteMessage && <p role="status">{inviteMessage}</p>}
+        </section>}
+        {info.crew && <section className="earlyCrew">
+          <div><strong>Launch Crew · Your samples</strong>
+            <p>{info.shots ? (api.creditView?.starterCredits ?? "…") + " GPU edit credits" : "GPU edits pending"} · {info.music ? "15s music sample ready" : info.crew.music ? "Music pending" : "Music used"}</p>
+            <p>For longer shots, references or more Muse renders, use a personal key. Your provider bills you.</p>
+          </div>
+          <button onClick={() => enter(info.hosted && info.crew?.video ? "video" : "key")}>Muse Video 2 · {info.hosted && info.crew.video ? "5s free" : "Your key"}</button>
+          <button onClick={() => enter(info.hosted && info.crew?.image ? "image" : "keyImage")}>Muse Image 2 · {info.hosted && info.crew.image ? "1 free" : "Your key"}</button>
+          {info.music && <button onClick={() => enter("music")}>Make music</button>}
+        </section>}
         {mode !== "edit" && (
           <nav className="startModes" aria-label="What do you want to do?">
             {(["edit", "video", "image"] as const).map(
@@ -265,6 +306,9 @@ export function StartHere({
                   Upload video
                 </button>
                 {generate()}
+                {!info.crew && <button disabled={busy} onClick={() => enter(info.hosted ? "video" : "key")}>
+                  Muse Video 2 · {info.hosted ? info.owner ? "Owner" : "Credits" : "Your key"}
+                </button>}
               </div>
               {options()}
               <small>
@@ -402,16 +446,16 @@ export function StartHere({
                 {info.owner && info.hosted
                   ? "Owner access"
                   : info.hosted
-                    ? "Paid · Muse AI"
+                    ? info.crew ? "Launch Crew" : "Paid · Muse AI"
                     : "Your provider bills you"}
               </div>
-              <h3>Create with Muse</h3>
+              <h3>Muse Video 2 and Image 2</h3>
               <p>
                 {info.owner && info.hosted
                   ? "Studio covers your Muse renders."
                   : !info.hosted
                     ? "Use your own API key to generate images or videos. Studio charges no credits. Provider fees may apply."
-                    : "Welcome allowances exclude Muse. Pay 1 credit per second of input and output or per 5 images. Your provider bills personal keys."}
+                    : info.crew ? "Try a short video and one image from text. Add a personal key for more." : "Welcome allowances exclude Muse. Pay 1 credit per second of input and output or per 5 images. Your provider bills personal keys."}
               </p>
               <button disabled={busy} onClick={() => enter(info.hosted ? "video" : "key")}>
                 {info.hosted ? "Open Muse" : "Use your own key"} <ArrowRight size={15} />
