@@ -81,8 +81,8 @@ export function Editor() {
     requestAnimationFrame(() => {
       if (side.current) side.current.scrollTop = 0;
       if (matchMedia("(max-width: 900px)").matches)
-        (side.current?.querySelector(".pane:not([hidden]) .debut") ?? side.current)?.scrollIntoView({
-          behavior: "smooth",
+        side.current?.scrollIntoView({
+          behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
           block: "start",
         });
     });
@@ -100,11 +100,11 @@ export function Editor() {
   return (
     <>
     {intro && <StartHere api={api} enter={enter}/>}
-    <div style={intro ? {display: "none"} : undefined} className={"studio" + (focus ? " focus" : "")}>
+    <div style={intro ? {display: "none"} : undefined} className={"studio bay" + (focus ? " focus" : "")}>
       <header className="sign">
         <div className="identity">
           <a
-            aria-label="DollarGIF Darkroom"
+            aria-label="DollarGIF"
             href="https://dollargif.com"
             className="word"
             target="_blank"
@@ -116,17 +116,7 @@ export function Editor() {
             if (api.playing) api.togglePlay();
             setIntro(true);
             window.scrollTo(0,0);
-          }}><ArrowLeft size={14}/> Start</button>
-        </div>
-        <div className="flaps">
-          <small>HearthCut / Edit bay</small>
-          <div aria-label="Studio">
-            {"STUDIO".split("").map((c) => (
-              <b key={c} aria-hidden>
-                {c}
-              </b>
-            ))}
-          </div>
+          }}><ArrowLeft size={14}/><span> Studio home</span></button>
         </div>
         <div className="sign-actions">
           <a className="docs-entry" href="/docs" target="_blank" rel="noreferrer" aria-label="Studio docs">
@@ -239,6 +229,9 @@ export function Editor() {
           </div>
         </div>
         <aside className="rightside" ref={side} hidden={focus}>
+          <button className="return-monitor" onClick={()=>monitor.current?.scrollIntoView({block:"start"})}>
+            <ArrowLeft size={16}/> Back to timeline
+          </button>
           <div className="pane" hidden={panel !== 0}>
             <ShotPanel key={destination} api={api} open={open} active={!intro && panel === 0}
               personalKey={destination === "key" || destination === "keyImage"}
@@ -316,7 +309,7 @@ export function Editor() {
         <div className="foot">
           <button className="makeMusic" onClick={()=>open(5)}><AudioLines size={15}/> Make music</button>
           <span role="status">{api.status}</span>
-          <span>Tap a clip to edit · Drag its ends to trim</span>
+          <span>Select a clip to edit · Drag the edges to trim</span>
         </div>
       </section>
       <CreditsDrawer api={api} />

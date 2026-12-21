@@ -1,16 +1,31 @@
 "use client";
 import { Plans } from "./Plans";
 import { MyRenders } from "./MyRenders";
-import { Example } from "../takes/Example";
+import { ReelPreview } from "./ReelPreview";
 import type { Frame } from "../takes/media";
 import { Session } from "./Session";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, BookOpen, Check, Film, Play, Upload, WandSparkles, Ticket } from "lucide-react";
+import {
+  ArrowRight,
+  BookOpen,
+  Check,
+  Film,
+  Clapperboard,
+  AudioLines,
+  Repeat2,
+  Captions,
+  Smartphone,
+  Image as Photo,
+  Upload,
+  WandSparkles,
+  Ticket,
+} from "lucide-react";
 import dynamic from "next/dynamic";
 import type { EditorController } from "./use-editor";
 import { Create, FreeStrip, type Mode } from "./Create";
 import "./start.css";
+import "./workspace.css";
 
 const Board = dynamic(() => import("../takes/Board"), {
   loading: () => <p role="status">Opening Six Takes…</p>,
@@ -23,7 +38,7 @@ export function StartHere({
   api: EditorController;
   enter: (mode: "editor" | "music" | "key" | "keyImage" | "image" | "video" | "ltx" | "export") => void;
 }) {
-  const [generator, reveal] = useState<"hero" | "tools" | null>(null);
+  const [generator, reveal] = useState(false);
   const [day, setDay] = useState(0);
   useEffect(() => {
     const refresh = () => setDay(Math.floor(Date.now() / 86400000) % 6);
@@ -64,43 +79,67 @@ export function StartHere({
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [clip]);
-  function choose(file?: File) {
+  function choose(file?: File, selected?: number) {
     if (!file) return;
     if (!file.type.startsWith("video/") && !/\.(mp4|mov|webm|m4v)$/i.test(file.name))
       return warn("Choose a video file such as MP4 or WebM.");
     if (file.size > 150 * 1024 * 1024) return warn("Choose a smaller video, up to 150 MB.");
     warn("");
-    setExample(intent === undefined ? undefined : { index: intent });
+    setExample(selected === undefined ? undefined : { index: selected });
     setClip(file);
   }
-  function generate(place: "hero" | "tools") {
-    const expanded = generator === place;
-    return <button className="generateChoice" aria-expanded={expanded} aria-controls={expanded ? "creation-options" : undefined}
-      onClick={() => reveal(expanded ? null : place)}>
-      <WandSparkles size={17} /> Generate content
-    </button>;
+  function generate() {
+    const expanded = generator;
+    return (
+      <button
+        className="generateChoice"
+        aria-expanded={expanded}
+        aria-controls={expanded ? "creation-options" : undefined}
+        onClick={() => reveal(!expanded)}
+      >
+        <WandSparkles size={17} /> Generate with AI
+      </button>
+    );
   }
-  function options(place: "hero" | "tools") {
-    if (generator !== place) return null;
-    return <div id="creation-options" className="creationOptions" role="group" aria-label="Generate content">
-      {(["image","video"] as const).map(kind => {
-        const image = kind === "image";
-        const ready = image ? info.createImage : info.createVideo;
-        const cost = ready ? (info.owner ? "Owner access" : "1 "+kind+" from your balance")
-          : info.hosted ? (info.owner ? "Owner access" : "Muse · Paid credits") : "Muse · Your key · Provider fees may apply";
-        return <button key={kind} disabled={busy} onClick={() => {
-          reveal(null);
-          if (ready) {
-            setReference(null);
-            select(kind);
-            window.scrollTo(0,0);
-          } else enter(info.hosted ? kind : image ? "keyImage" : "key");
-        }}>
-          <span>{image ? "Generate an image" : "Generate a video"}<small>{cost}</small></span>
-          <ArrowRight size={16}/>
-        </button>;
-      })}
-    </div>;
+  function options() {
+    if (!generator) return null;
+    return (
+      <div id="creation-options" className="creationOptions" role="group" aria-label="Generate with AI">
+        {(["image", "video"] as const).map((kind) => {
+          const image = kind === "image";
+          const ready = image ? info.createImage : info.createVideo;
+          const cost = ready
+            ? info.owner
+              ? "Owner access"
+              : "1 " + kind + " from your balance"
+            : info.hosted
+              ? info.owner
+                ? "Owner access"
+                : "Muse · Paid credits"
+              : "Muse · Your key · Provider fees may apply";
+          return (
+            <button
+              key={kind}
+              disabled={busy}
+              onClick={() => {
+                reveal(false);
+                if (ready) {
+                  setReference(null);
+                  select(kind);
+                  window.scrollTo(0, 0);
+                } else enter(info.hosted ? kind : image ? "keyImage" : "key");
+              }}
+            >
+              <span>
+                {image ? "Generate an image" : "Generate a video"}
+                <small>{cost}</small>
+              </span>
+              <ArrowRight size={16} />
+            </button>
+          );
+        })}
+      </div>
+    );
   }
   if (clip)
     return (
@@ -124,11 +163,11 @@ export function StartHere({
     );
   return (
     <div
-      className="welcome"
+      className="welcome workspace"
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();
-        if (mode === "edit") choose(e.dataTransfer.files[0]);
+        if (mode === "edit") choose(e.dataTransfer.files[0], undefined);
       }}
     >
       <header>
@@ -155,13 +194,15 @@ export function StartHere({
           <span>
             {info.owner
               ? "Owner access"
-              : (api.creditView.allowance?.images ?? 0)+" images · "+(api.creditView.allowance?.videos ?? 0)+" videos left"}
+              : (api.creditView.allowance?.images ?? 0) +
+                " images · " +
+                (api.creditView.allowance?.videos ?? 0) +
+                " videos left"}
           </span>
         )}
       </div>
       <main id="tools">
-        {info.signedIn && info.history && <MyRenders />}
-        {(info.createVideo || info.createImage || mode !== "edit") && (
+        {mode !== "edit" && (
           <nav className="startModes" aria-label="What do you want to do?">
             {(["edit", "video", "image"] as const).map(
               (item, i) =>
@@ -198,20 +239,10 @@ export function StartHere({
             }}
           />
         ) : (
-          <section className="first-cut">
-            <div className="invitation">
-              <div className="eyebrow">
-                <Check size={15} /> Free editing · No sign in{!info.watermark && " · No watermark"}
-              </div>
-              <h1>
-                Create videos,
-                <br />
-                <em>GIFs and images.</em>
-              </h1>
-              <p>
-                Start with a prompt or your own footage. Find highlights, cut to music, add captions and
-                export a vertical reel, a reaction GIF or a cover.
-              </p>
+          <section className="premiere">
+            <div className="project-start">
+              <h1>Start a project</h1>
+              <p>Turn a clip into five edits and a cover, or create images and video from a prompt.</p>
               <input
                 hidden
                 ref={picker}
@@ -219,11 +250,11 @@ export function StartHere({
                 accept="video/*"
                 aria-label="Your video"
                 onChange={(e) => {
-                  choose(e.target.files?.[0]);
+                  choose(e.target.files?.[0], intent);
                   e.target.value = "";
                 }}
               />
-              <div className="start-actions">
+              <div className="project-actions">
                 <button
                   onClick={() => {
                     prefer(undefined);
@@ -233,71 +264,91 @@ export function StartHere({
                   <Upload size={18} />
                   Upload video
                 </button>
-                {generate("hero")}
+                {generate()}
               </div>
-              {options("hero")}
-              <div className="quickEntry">
-                <button onClick={() => enter("editor")}><Film size={16} /> Open full editor</button>
-                <button
-                  onClick={() => {
-                    setExample(undefined);
-                    setClip("sample");
-                  }}
-                >
-                  <Play size={15} />
-                  Try a sample
-                </button>
-              </div>
-              <small>Six Takes uploads · 2 to 30 seconds · Up to 150 MB</small>
+              {options()}
+              <small>
+                <Check size={15} />
+                Free editing · No sign in{!info.watermark && " · No watermark"}
+              </small>
               {error && <p role="alert">{error}</p>}
             </div>
-            <Example
-              open={(index, frames) => {
-                setExample({ index, frames });
+            <ReelPreview
+              open={() => {
+                setExample(undefined);
                 setClip("sample");
               }}
             />
           </section>
         )}
-        <FreeStrip />
         {mode === "edit" && (
-          <section className="shortcuts">
-            <h2>What do you want to make?</h2>
-            <div className="toolChoices">
-              {generate("tools")}
-              <button onClick={()=>enter("music")}>Make music <ArrowRight size={15}/></button>
-              {(
-                [
-                  ["Make a GIF", 2],
-                  ["Cut a montage", 1],
-                  ["Go vertical", 3],
-                  ["Add captions", 4],
-                  ["Make a cover", 5],
-                ] as const
-              ).map(([label, i]) => (
-                <button
-                  key={i}
-                  onClick={() => {
-                    prefer(i);
-                    picker.current?.click();
-                  }}
-                >
-                  {label}
-                  <ArrowRight size={15} />
+          <>
+            <section className="bench" aria-label="Quick tools">
+              <div className="bench-title">
+                <h2>Quick tools</h2>
+                <button onClick={() => enter("editor")}>
+                  <Film size={17} /> {api.demo ? "Full editor" : "Resume edit"} <ArrowRight size={16} />
                 </button>
-              ))}
-            </div>
-            {options("tools")}
-            <button className="dailyCut" onClick={() => {
-              setExample({ index: day });
-              setClip("sample");
-            }}>
-              <strong>Today’s free challenge</strong>
-              <span>{["Open on the biggest moment.", "Build a montage in three beats.", "Loop a wave into a reaction GIF.", "Frame the coast for a vertical reel.", "Tell the story with the sound off.", "Design a cover in four words."][day]}</span>
-              <b>Try with sample <ArrowRight size={15}/></b>
+              </div>
+              <div className="tool-deck">
+                {(
+                  [
+                    ["Make a GIF", 2, Repeat2, "Loop a moment"],
+                    ["Cut a montage", 1, Clapperboard, "Join highlights"],
+                    ["Go vertical", 3, Smartphone, "Frame for 9:16"],
+                    ["Add captions", 4, Captions, "Highlight words"],
+                    ["Make a cover", 5, Photo, "Save a PNG"],
+                    ["Make music", 6, AudioLines, "Score a clip"],
+                  ] as const
+                ).map(([label, i, Icon, hint]) => (
+                  <button
+                    key={i}
+                    className={"asset-tool tool-" + i}
+                    onClick={() => {
+                      if (i === 6) return enter("music");
+                      prefer(i);
+                      picker.current?.click();
+                    }}
+                  >
+                    <Icon size={26} strokeWidth={1.75} />
+                    <strong>{label}</strong>
+                    <small>{hint}</small>
+                  </button>
+                ))}
+              </div>
+              <div className="upload-hint">Choose a clip for Six Takes · 2 to 30 seconds · Up to 150 MB</div>
+            </section>
+            {info.signedIn && info.history && <MyRenders />}
+            <button
+              className="daily-feature"
+              onClick={() => {
+                setExample({ index: day });
+                setClip("sample");
+              }}
+            >
+              <video aria-hidden="true" playsInline muted preload="metadata" src="/reel/4440999.webm#t=1.1" />
+              <span>
+                <small>DAILY CHALLENGE</small>
+                <strong>
+                  {
+                    [
+                      "Open on the biggest moment.",
+                      "Build a montage in three beats.",
+                      "Loop a wave into a reaction GIF.",
+                      "Frame the coast for a vertical reel.",
+                      "Tell the story with the sound off.",
+                      "Design a cover in four words.",
+                    ][day]
+                  }
+                </strong>
+              </span>
+              <b>
+                Try it free <ArrowRight size={17} />
+              </b>
             </button>
-          </section>
+          </>
         )}
+        <FreeStrip />
         <section className="costs" aria-label="Free and paid features">
           <div className="cost-title">
             <h2>More ways to create</h2>
@@ -330,7 +381,6 @@ export function StartHere({
                 {info.owner
                   ? "Your team allowance applies to supported cloud renders."
                   : "A one time welcome allowance for Studio generation. No subscription."}
-                
               </p>
               {info.shots ? (
                 <button disabled={busy} onClick={() => enter("ltx")}>
@@ -369,7 +419,11 @@ export function StartHere({
             </article>
           </div>
         </section>
-        <Plans ready={info.createImage && info.createVideo} signedIn={info.signedIn} sandbox={info.sandboxPlans}/>
+        <Plans
+          ready={info.createImage && info.createVideo}
+          signedIn={info.signedIn}
+          sandbox={info.sandboxPlans}
+        />
       </main>
     </div>
   );
