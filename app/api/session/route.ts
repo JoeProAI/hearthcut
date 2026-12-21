@@ -18,6 +18,8 @@ export async function GET(r: Request) {
     {
       owner,
       crew,
+      openCrew: !!firebase && process.env.ENABLE_X_CREW === "true" &&
+        process.env.ENABLE_OPEN_CREW === "true" && hostedReady(false, process.env, true),
       music: (owner || !!crew?.music) && aceReady(),
       history: process.env.ENABLE_BACKGROUND_RENDERS === "true",
       refill: false,

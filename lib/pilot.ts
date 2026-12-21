@@ -11,6 +11,10 @@ export function pilotLimit(raw = process.env.FREE_GPU_PILOT_USD ?? "500") {
 export function canReserve(used: number, limit = pilotLimit()) {
   return Number.isSafeInteger(used) && used >= 0 && used + holdMicros <= limit;
 }
+export function canSponsor(used: number, micros: number, limit = pilotLimit()) {
+  return Number.isSafeInteger(used) && used >= 0 && Number.isSafeInteger(micros) && micros > 0 &&
+    used + micros <= Math.min(50_000_000, limit);
+}
 export function economics(id: Offer, imageUsd: number, videoUsd: number, otherUsd = 0) {
   if (![imageUsd, videoUsd, otherUsd].every((x) => Number.isFinite(x) && x >= 0)) throw Error("Invalid cost");
   const p = offers[id];

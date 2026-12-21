@@ -1,4 +1,4 @@
-import {canReserve,holdMicros} from "./pilot";
+import {canSponsor,holdMicros} from "./pilot";
 import type { TransactionSql } from "postgres";
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
@@ -31,13 +31,15 @@ export async function reserveCrew(sql: TransactionSql, workspace: string, ip: st
     throw new CrewLimit("Daily free credit limit reached. Try after midnight UTC, use paid credits or choose BYOK.");
   if (row.account >= 5 || row.network >= 15)
     throw new CrewLimit("Free GPU rate limit reached. Try again in 10 minutes or use paid credits.");
-  if (gpu) {
+  {
+    // Keep a permanent allowance for each text only Muse request, including retries.
+    const micros = gpu ? holdMicros : credits === 1 ? 20_000 : 500_000;
     const [budget] = await sql`SELECT COALESCE(sum((entry->>'micros')::bigint),0)::text AS used
       FROM studio_entries WHERE id LIKE 'pilot:%'`;
-    if(!canReserve(Number(budget.used)))
-      throw new CrewLimit("Free GPU pilot budget reached. Browser tools and personal keys are still available.");
+    if(!canSponsor(Number(budget.used), micros))
+      throw new CrewLimit("Free launch budget reached. Browser tools and personal keys are still available.");
     await sql`INSERT INTO studio_entries(id,workspace,entry)
-      VALUES(${"pilot:"+job},${workspace},${JSON.stringify({micros:holdMicros,pending:true})}::text::jsonb)`;
+      VALUES(${"pilot:"+job},${workspace},${JSON.stringify({micros,pending:gpu})}::text::jsonb)`;
   }
   await sql`INSERT INTO studio_free_claims(job,workspace,ip_hash,credits,claimed_at) VALUES(${job},${workspace},${ip},${credits},${row.now})`;
 }

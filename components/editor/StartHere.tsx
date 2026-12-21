@@ -71,7 +71,7 @@ export function StartHere({
       setInvite("");
       window.dispatchEvent(new Event("studio-auth"));
       void api.refreshCredits();
-    } catch { setInviteMessage("Could not confirm this invitation. Check your account before retrying."); }
+    } catch { setInviteMessage("Could not confirm your samples. Check your account before retrying."); }
     finally { setClaiming(false); }
   }
   const [info, setInfo] = useState({
@@ -83,6 +83,7 @@ export function StartHere({
     history: false,
     watermark: false,
     sandboxPlans: false,
+    openCrew: false,
     crew: null as null | { video: boolean; image: boolean; music: boolean },
     music: false,
     hosted: false,
@@ -228,10 +229,10 @@ export function StartHere({
         )}
       </div>
       <main id="tools">
-        {invite && !info.crew && <section className="earlyCrew">
-          <div><strong>Your Launch Crew invitation</strong>
-          <p>Verify your email to claim a Muse Video 2 clip, a Muse Image 2 image, a music sample and 10 GPU edit credits. Availability depends on the active preview.</p></div>
-          <button disabled={claiming} onClick={join}>{info.signedIn ? "Claim invitation" : "Sign in to claim"}</button>
+        {(invite || info.openCrew) && !info.owner && !info.crew && <section className="earlyCrew">
+          <div><strong>{info.openCrew ? "Try Muse Video 2 free" : "Your Launch Crew invitation"}</strong>
+          <p>Verify your email for one clip up to 5 seconds, one Muse Image 2 image and 10 edit credits while the launch budget lasts. Use your own key for more Muse renders.</p></div>
+          <button disabled={claiming} onClick={join}>{info.signedIn ? "Claim free samples" : "Sign in to try it"}</button>
           {inviteMessage && <p role="status">{inviteMessage}</p>}
         </section>}
         {info.crew && <section className="earlyCrew">

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canReserve, holdMicros, pilotLimit, meetsMargin, economics } from "../lib/pilot";
+import { canSponsor, canReserve, holdMicros, pilotLimit, meetsMargin, economics } from "../lib/pilot";
 import { runStudioJob } from "../lib/warm-worker";
 import type { RunnerClient } from "../lib/daytona-runner";
 
@@ -94,4 +94,13 @@ test("failed renders never enter the idle pool", async () => {
   const { connect, stats } = mock(true);
   await assert.rejects(runStudioJob("A", job, 10, connect), /Worker exited/);
   assert.deepEqual(stats, { create: 1, remove: 1, clean: 0, close: 1 });
+});
+
+test("shared launch allowance never exceeds fifty dollars", () => {
+  assert.equal(canSponsor(49_500_000, 500_000, 500_000_000), true);
+  assert.equal(canSponsor(49_500_001, 500_000, 500_000_000), false);
+  assert.equal(canSponsor(49_980_001, 20_000, 50_000_000), false);
+  assert.equal(canSponsor(0, holdMicros, 0), false);
+  assert.equal(canSponsor(-1, 20_000, 50_000_000), false);
+  assert.equal(canSponsor(NaN, 20_000, 50_000_000), false);
 });
