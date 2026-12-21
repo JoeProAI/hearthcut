@@ -203,7 +203,7 @@ export function StartHere({
             dollar<i>gif</i>
             <span>STUDIO</span>
           </a>
-          <a href="#plans">Plans</a>
+          <a href="#plans">{info.createImage && info.createVideo ? "Plans" : "Free tools"}</a>
           <a href="/docs" target="_blank" rel="noreferrer">
             <BookOpen size={17} /> Guides
           </a>
@@ -284,7 +284,7 @@ export function StartHere({
           <section className="premiere">
             <div className="project-start">
               <h1>Start a project</h1>
-              <p>Turn a clip into five edits and a cover, or create images and video from a prompt.</p>
+              <p>Upload a short clip or try Pacific Drift. Get five edits and a cover, then save a video, GIF or PNG for free.</p>
               <input
                 hidden
                 ref={picker}
@@ -394,12 +394,12 @@ export function StartHere({
           </>
         )}
         <FreeStrip />
-        <section className="costs" aria-label="Free and paid features">
+        <section id={info.createImage && info.createVideo ? undefined : "plans"} className="costs" aria-label="Free and paid features">
           <div className="cost-title">
-            <h2>More ways to create</h2>
-            <a href="/docs/credits" target="_blank" rel="noreferrer">
+            <h2>What can I make for free?</h2>
+            {info.createImage && info.createVideo && <a href="/docs/credits" target="_blank" rel="noreferrer">
               Credit calculator <ArrowRight size={14} />
-            </a>
+            </a>}
           </div>
           <div className="cost-options">
             <article>
@@ -416,7 +416,7 @@ export function StartHere({
                 Open the full editor <ArrowRight size={15} />
               </button>
             </article>
-            <article>
+            {info.createImage && info.createVideo ? <article>
               <div>
                 <Ticket size={19} />
                 {info.owner ? "Owner access" : "Free Launch Crew"}
@@ -440,7 +440,14 @@ export function StartHere({
                   </button>
                 )
               )}
-            </article>
+            </article> : <article>
+              <div><Clapperboard size={19} />Free sample project</div>
+              <h3>Make a reply GIF in seconds</h3>
+              <p>Try Pacific Drift. Pick Reply loop, then Download GIF. No upload or account needed.</p>
+              <button disabled={busy} onClick={() => { setExample({ index: 2 }); setClip("sample"); }}>
+                Try the reply loop <ArrowRight size={15} />
+              </button>
+            </article>}
             <article>
               <div>
                 <WandSparkles size={19} />
@@ -464,11 +471,11 @@ export function StartHere({
             </article>
           </div>
         </section>
-        <Plans
+        {info.createImage && info.createVideo && <Plans
           ready={info.createImage && info.createVideo}
           signedIn={info.signedIn}
           sandbox={info.sandboxPlans}
-        />
+        />}
       </main>
     </div>
   );
