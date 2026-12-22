@@ -26,7 +26,7 @@ WORKDIR /root
 FROM studio AS comfy
 WORKDIR /opt/comfy
 RUN git init && git fetch --depth 1 https://github.com/Comfy-Org/ComfyUI.git f87f531462dd4dab331ee3ae66eeae4e21b73cd1 && git checkout FETCH_HEAD
-RUN python -m venv .venv && .venv/bin/pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu && .venv/bin/pip install -r requirements.txt
+RUN python -m venv --system-site-packages .venv && grep -vE '^(torch|torchaudio|torchvision)([[:space:]<>=!~]|$)' requirements.txt >/tmp/comfy.txt && .venv/bin/pip install -r /tmp/comfy.txt
 COPY studio_nodes.py custom_nodes/studio_nodes.py
 COPY shot.py probe.py /opt/studio/
 RUN ln -s "$(command -v python)" /opt/studio-python && .venv/bin/python main.py --help >/dev/null
