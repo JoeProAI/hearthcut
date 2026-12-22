@@ -18,6 +18,7 @@ import {
   stripePriceId,
 } from "../lib/billing";
 import { commitLiveJob, confirmTestCheckout, grantPack, openTestCheckout, readAccount } from "../lib/billing-store";
+import { stripeCheckoutBody } from "../lib/checkout-origin";
 import { buildPlan } from "../lib/plan";
 import { readCheckoutEvent, signStripePayload } from "../lib/stripe-signature";
 import type { JobManifest } from "../lib/types";
@@ -233,4 +234,13 @@ test("owner multiple compares credit price with spot cost", () => {
   const revenue = creditPriceUsd(quote.credits);
   const multiple = cashMultiple(revenue, quote.spotHighUsd);
   assert.ok(multiple !== null && multiple > 2);
+});
+
+test("Stripe checkout keeps session_id inside success_url and preserves the template", () => {
+  const url = "https://example.com/?checkout=success&session_id={CHECKOUT_SESSION_ID}";
+  const body = stripeCheckoutBody(new URLSearchParams({ mode: "payment" }), url);
+  assert.ok(body.includes("%26session_id%3D{CHECKOUT_SESSION_ID}"));
+  const form = new URLSearchParams(body);
+  assert.equal(form.get("success_url"), url);
+  assert.equal(form.has("session_id"), false);
 });

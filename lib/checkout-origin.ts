@@ -6,3 +6,8 @@ export function checkoutOrigin(local: string, key: string, env: Record<string, s
   }
   return env.NODE_ENV === "production" || env.VERCEL_ENV === "production" ? "https://studio.dollargif.com" : local;
 }
+
+export function stripeCheckoutBody(params: URLSearchParams, successUrl: string) {
+  const encoded = encodeURIComponent(successUrl).replace(/%7BCHECKOUT_SESSION_ID%7D/g, "{CHECKOUT_SESSION_ID}");
+  return `${params.toString()}&success_url=${encoded}`;
+}

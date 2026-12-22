@@ -1,4 +1,4 @@
-import { checkoutOrigin } from "@/lib/checkout-origin";
+import { checkoutOrigin, stripeCheckoutBody } from "@/lib/checkout-origin";
 import { randomBytes } from "node:crypto";
 import { catalogLineItem, packById, type PackId } from "@/lib/billing";
 import { confirmTestCheckout, openTestCheckout } from "@/lib/billing-store";
@@ -37,7 +37,7 @@ async function createStripeSession(input: {
   params.set("cancel_url", input.cancelUrl);
   for (const [key, value] of Object.entries(catalogLineItem(input.packId))) params.set(key, value);
   if (input.integrationIdentifier) params.set("integration_identifier", input.integrationIdentifier);
-  const body = `${params.toString()}&success_url=${encodeURI(input.successUrl)}`;
+  const body = stripeCheckoutBody(params, input.successUrl);
   const response = await fetch("https://api.stripe.com/v1/checkout/sessions", {
     method: "POST",
     headers: {
