@@ -104,3 +104,43 @@ test("shared launch allowance never exceeds fifty dollars", () => {
   assert.equal(canSponsor(-1, 20_000, 50_000_000), false);
   assert.equal(canSponsor(NaN, 20_000, 50_000_000), false);
 });
+
+test("sponsorship requires an explicit valid pilot budget", (t) => {
+  const original = process.env.FREE_GPU_PILOT_USD;
+  t.after(() => {
+    if (original === undefined) delete process.env.FREE_GPU_PILOT_USD;
+    else process.env.FREE_GPU_PILOT_USD = original;
+  });
+  delete process.env.FREE_GPU_PILOT_USD;
+  assert.equal(pilotLimit(), 0);
+  assert.equal(canSponsor(0, 20_000), false);
+  assert.equal(canReserve(0), false);
+  assert.equal(pilotLimit(null), 0);
+  for (const raw of ["", " ", "-1", "50.000", "1000", "5e1", "invalid", "0"]) {
+    process.env.FREE_GPU_PILOT_USD = raw;
+    assert.equal(pilotLimit(), 0);
+    assert.equal(canSponsor(0, 20_000), false);
+  }
+  process.env.FREE_GPU_PILOT_USD = "50";
+  assert.equal(pilotLimit(), 50_000_000);
+  assert.equal(canSponsor(0, 20_000), true);
+  for (const limit of [Infinity, NaN, Number.MAX_SAFE_INTEGER + 1, 50_000_000.5, 0, -1]) {
+    assert.equal(canReserve(0, limit), false);
+    assert.equal(canSponsor(0, 20_000, limit), false);
+  }
+});
+
+test("crew reservations reject missing or malformed database totals before writing", async (t) => {
+  const { reserveCrew, CrewLimit } = await import("../lib/crew");
+  const env = process.env;
+  process.env = { ...env, FREE_GPU_PILOT_USD: "50", DAILY_FREE_CREDIT_CAP: "100" };
+  t.after(() => { process.env = env; });
+  for (const budget of [undefined, {}, { used: null }, { used: 0 }, { used: "" }, { used: " 0" }, { used: "1e2" }]) {
+    const results = [[], [{ used: 0, account: 0, network: 0 }], budget ? [budget] : []];
+    let calls = 0;
+    const sql = (async () => results[calls++]) as unknown as Parameters<typeof reserveCrew>[0];
+    await assert.rejects(reserveCrew(sql, "workspace", "ip", "job", 1, false),
+      (error) => error instanceof CrewLimit && /Free launch budget reached/.test(error.message));
+    assert.equal(calls, 3);
+  }
+});

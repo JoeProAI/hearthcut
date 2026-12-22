@@ -129,17 +129,29 @@ export function ShotPanel({
     [hd, quality] = useState(false),
     [seconds, length] = useState(5);
   const [paid, setPaid] = useState(false);
-  const [config, configure] = useState({
+  const [config, configure] = useState<{
+    refill: boolean;
+    hosted: boolean;
+    paidHosted?: boolean;
+    crew: null | { image: boolean; video: boolean };
+    enabled: boolean;
+    owner: boolean;
+    signedIn: boolean;
+    shots: boolean;
+    flashVsr: boolean;
+    comfy: boolean;
+    watermark: boolean | null;
+  }>({
       refill: false,
       hosted: false,
-      crew: null as null | { image: boolean; video: boolean },
+      crew: null,
       enabled: false,
       owner: false,
       signedIn: false,
       shots: false,
       flashVsr: false,
       comfy: false,
-      watermark: null as boolean | null,
+      watermark: null,
     }),
     [hosted, pro] = useState(!personalKey),
     [refs, attach] = useState<Ref[]>([]),
@@ -182,11 +194,12 @@ export function ShotPanel({
     spec = shotQuote(action, hd),
     finish = local && spec.finish;
   const owner = config.owner && config.signedIn;
-  const trial = !local && hosted && !owner && !!config.crew;
   const sampleReady = config.crew?.[image ? "image" : "video"];
   const provider = meta && !hosted ? "Meta" : "OpenRouter";
   const duration = target ? target.end - target.start : 0;
   const selected = refs.filter((r) => !image || r.kind === "images");
+  const sampleEligible = !selected.length && (image ? count === 1 : seconds <= 5);
+  const trial = !local && hosted && !owner && !!config.crew && (!config.paidHosted || (!!sampleReady && sampleEligible));
   const videos = selected.filter((r) => r.kind === "videos"),
     previous = selected.find((r) => r.kind === "previous");
   let quote: ReturnType<typeof museQuote> | undefined,
@@ -208,7 +221,7 @@ export function ShotPanel({
       else if (hosted && config.enabled && !config.signedIn) invalid = "Sign in to check your Studio access.";
       else if (hosted && !config.hosted) invalid = "Studio generation unavailable.";
       else if (trial && !sampleReady) invalid = "Sample used. Choose a Meta or OpenRouter key to continue.";
-      else if (trial && (selected.length || (image ? count !== 1 : seconds > 5)))
+      else if (trial && !sampleEligible)
         invalid = "Use text only for your sample. Choose a personal key for more.";
       else if (hosted && !owner && !trial && (!api.creditView || api.creditView.credits < quote.credits))
         invalid = "Muse uses paid credits. Welcome generations are separate.";
@@ -370,7 +383,7 @@ export function ShotPanel({
       if (trial) {
         const fresh = await fetch("/api/session", { cache: "no-store" }).then(r => r.json()).catch(() => null);
         if (fresh) configure(fresh);
-        if (!fresh?.crew?.[image ? "image" : "video"]) pro(false);
+        if (!fresh?.paidHosted && !fresh?.crew?.[image ? "image" : "video"]) pro(false);
       }
     }
   }
@@ -582,7 +595,7 @@ export function ShotPanel({
                   setMeta(e.target.value === "meta");
                 }}
               >
-                <option value="studio" disabled={!config.hosted}>{!config.hosted?"Studio · Unavailable":owner ? "Studio · Owner access" : config.crew ? "Launch Crew · Free sample" : "Studio · Paid Studio credits"}</option>
+                <option value="studio" disabled={!config.hosted}>{!config.hosted?"Studio · Unavailable":owner ? "Studio · Owner access" : trial ? "Launch Crew · Free sample" : "Studio · Paid Studio credits"}</option>
                 <option value="meta">My Meta developer key</option>
                 <option value="router">My OpenRouter key</option>
               </select>
@@ -618,7 +631,7 @@ export function ShotPanel({
                 ) : (
                   !owner && !trial && (
                     <button type="button" className="btn btn-ghost" onClick={() => api.setCreditsOpen(true)}>
-                      Compare free and paid options
+                      Buy credits
                     </button>
                   )
                 )}

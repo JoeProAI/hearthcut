@@ -5,14 +5,14 @@ const hourly = GPU_CLASSES.find((g) => g.id === "rtx-pro-6000")!.usdPerHourHigh;
 export const gpuMicros = (seconds: number) => Math.ceil((seconds * hourly * 1e6) / 3600);
 // Reserve both full 15 minute sandbox lifetimes, even if no retry is needed.
 export const holdMicros = gpuMicros(900) * 2;
-export function pilotLimit(raw = process.env.FREE_GPU_PILOT_USD ?? "500") {
-  return /^\d{1,3}(\.\d{1,2})?$/.test(raw) ? Math.min(500000000, Math.round(Number(raw) * 1e6)) : 0;
+export function pilotLimit(raw: string | null | undefined = process.env.FREE_GPU_PILOT_USD) {
+  return typeof raw === "string" && /^\d{1,3}(\.\d{1,2})?$/.test(raw) ? Math.min(500000000, Math.round(Number(raw) * 1e6)) : 0;
 }
 export function canReserve(used: number, limit = pilotLimit()) {
-  return Number.isSafeInteger(used) && used >= 0 && used + holdMicros <= limit;
+  return Number.isSafeInteger(limit) && limit > 0 && Number.isSafeInteger(used) && used >= 0 && used + holdMicros <= limit;
 }
 export function canSponsor(used: number, micros: number, limit = pilotLimit()) {
-  return Number.isSafeInteger(used) && used >= 0 && Number.isSafeInteger(micros) && micros > 0 &&
+  return Number.isSafeInteger(limit) && limit > 0 && Number.isSafeInteger(used) && used >= 0 && Number.isSafeInteger(micros) && micros > 0 &&
     used + micros <= Math.min(50_000_000, limit);
 }
 export function economics(id: Offer, imageUsd: number, videoUsd: number, otherUsd = 0) {

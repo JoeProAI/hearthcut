@@ -66,10 +66,12 @@ export async function POST(r: Request) {
       [...videos, ...(previous ? [previous] : [])].some((n) => !/[.](mp4|mov)$/.test(n))
     )
       return fail("Check your inputs.");
-    if (b.sample === true && (!crew || !allowedSample(kind, count,
+    const isSample = b.sample === true;
+    if (isSample && (!crew || !allowedSample(kind, count,
         images.length + videos.length + audios.length + (previous ? 1 : 0))))
       return fail("Try one image or up to five seconds of video from text. Use your own key for references.", 403);
-    if (crew && b.sample !== true) return fail("Select your personal key for additional Muse renders.", 403);
+    if (!isSample && !w.owner && !hostedReady(false, process.env, false))
+      return fail("Select your personal key for additional Muse renders.", 403);
     const sources = await Promise.all<string>(videos.map(store.get));
     const prior = previous ? await store.get(previous) : undefined;
     const quote = museQuote(
@@ -78,7 +80,7 @@ export async function POST(r: Request) {
       await Promise.all(sources.map(inspectVideo)),
       prior ? await inspectVideo(prior) : 0,
     );
-    if (b.units !== quote.units || b.credits !== (w.owner || crew ? 0 : quote.credits))
+    if (b.units !== quote.units || b.credits !== (w.owner || isSample ? 0 : quote.credits))
       return fail("Estimate changed. Check your inputs.");
     const body = museBody({
       kind,
@@ -92,7 +94,7 @@ export async function POST(r: Request) {
       previous: prior,
     });
     const job = crypto.randomUUID();
-    const settled = crew
+    const settled = isSample
       ? await reserveSample(w.id, kind, job, ipKey(r))
       : w.owner
       ? await reserveOwnerRun(w, job, "Muse " + kind, quote.credits, b.credits)

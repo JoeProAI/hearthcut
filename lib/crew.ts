@@ -36,7 +36,7 @@ export async function reserveCrew(sql: TransactionSql, workspace: string, ip: st
     const micros = gpu ? holdMicros : credits === 1 ? 20_000 : 500_000;
     const [budget] = await sql`SELECT COALESCE(sum((entry->>'micros')::bigint),0)::text AS used
       FROM studio_entries WHERE id LIKE 'pilot:%'`;
-    if(!canSponsor(Number(budget.used), micros))
+    if (!budget || typeof budget.used !== "string" || !/^\d+$/.test(budget.used) || !canSponsor(Number(budget.used), micros))
       throw new CrewLimit("Free launch budget reached. Browser tools and personal keys are still available.");
     await sql`INSERT INTO studio_entries(id,workspace,entry)
       VALUES(${"pilot:"+job},${workspace},${JSON.stringify({micros,pending:gpu})}::text::jsonb)`;

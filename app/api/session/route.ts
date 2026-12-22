@@ -29,6 +29,7 @@ export async function GET(r: Request) {
       google: process.env.ENABLE_FIREBASE_GOOGLE === "true",
       enabled: !!firebase,
       signedIn: "id" in w,
+      paidHosted: !!firebase && hostedReady(owner, process.env, false),
       hosted: !!firebase && hostedReady(owner, process.env, !!crew),
       ...(firebase ? shotAvailability() : { flashVsr: false, shots: false, comfy: false }),
       ...generationAvailability(),

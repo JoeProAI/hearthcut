@@ -212,9 +212,12 @@ async function transact<T>(
     }
     const result = fn(data);
     for (const entry of account.ledger.slice(before)) {
-      if (entry.freeCost && entry.jobId && crewIp) await reserveCrew(sql,workspace,crewIp,entry.jobId,entry.freeCost, !entry.sample || entry.sample === "music");
-      if (entry.kind === "starter" && entry.jobId && crewIp)
-        await reserveCrew(sql, workspace, crewIp, entry.jobId, -entry.credits);
+      if (entry.freeCost || entry.kind === "starter") {
+        if (!crewIp || !entry.jobId) throw new CrewLimit("Free launch budget verification required.");
+        if (entry.freeCost)
+          await reserveCrew(sql, workspace, crewIp, entry.jobId, entry.freeCost, !entry.sample || entry.sample === "music");
+        else await reserveCrew(sql, workspace, crewIp, entry.jobId, -entry.credits);
+      }
       if (entry.kind === "refund" && entry.jobId && !entry.computeStarted)
         await sql`UPDATE studio_free_claims SET refunded=true WHERE job=${entry.jobId} AND workspace=${workspace}`;
       await sql`INSERT INTO studio_entries(id,workspace,session_id,entry) VALUES(${entry.id},${workspace},${entry.sessionId ?? null},${JSON.stringify(entry)}::text::jsonb)`;
