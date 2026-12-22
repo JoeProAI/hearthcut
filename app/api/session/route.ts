@@ -30,7 +30,7 @@ export async function GET(r: Request) {
       enabled: !!firebase,
       signedIn: "id" in w,
       hosted: !!firebase && hostedReady(owner, process.env, !!crew),
-      ...(firebase ? shotAvailability() : { shots: false, comfy: false }),
+      ...(firebase ? shotAvailability() : { flashVsr: false, shots: false, comfy: false }),
       ...generationAvailability(),
     },
     { headers: { "Cache-Control": "private, no-store" } },

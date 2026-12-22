@@ -140,3 +140,10 @@ export async function personalMuse(key: string, input: MuseInput, signal: AbortS
   }
   throw Error("Still processing. Check " + provider + " activity before retrying.");
 }
+
+export function rejectedRender(http: number, data?: { status?: string; error?: { code?: string } } | null) {
+  const ok = http >= 200 && http < 300;
+  if (ok && terminalFailure(data?.status ?? "")) return true;
+  return (ok || http === 400 || http === 422) && data?.status !== "completed" &&
+    (data?.error?.code === "content_policy_violation" || data?.status === "content_policy_violation");
+}

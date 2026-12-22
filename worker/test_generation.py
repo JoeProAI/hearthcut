@@ -1,9 +1,36 @@
+import tempfile
+from pathlib import Path
 import unittest
 from unittest.mock import patch, Mock
 import shot
 
 
 class Creation(unittest.TestCase):
+    def test_reference_frames(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder, "clip.mkv")
+            frame = Path(folder, "reference.png")
+            shot.ff("-f", "lavfi", "-i", "testsrc=size=64x64:rate=15:duration=5",
+                    "-c:v", "ffv1", source)
+
+            def extract(start, end, last=True):
+                shot.reference_frame(source, frame, start, end, 64, 64, last)
+                return frame.read_bytes()
+
+            self.assertEqual(extract(0, 5), extract(4.92, 5))
+            before = extract(0, 2)
+            self.assertNotEqual(before, extract(0, 2.001))
+            self.assertEqual(extract(0, 2.001), extract(2, 3, False))
+            with self.assertRaises(RuntimeError):
+                extract(1.99, 2)
+            self.assertFalse(frame.exists())
+
+            # A long gap before the next frame forces the end search to widen.
+            shot.ff("-f", "lavfi", "-i", "testsrc=size=64x64:rate=10:duration=5",
+                    "-vf", "select='lte(t,1)+gte(t,4)'", "-fps_mode", "vfr", "-c:v", "ffv1", source)
+            self.assertEqual(extract(0, 4), extract(1, 1.1))
+            self.assertNotEqual(extract(0, 4), extract(0, 4.01))
+
     def test_video_conditioning(self):
         for action, inputs in [("TextVideo", []), ("ImageVideo", [{"start": 0, "end": 1}])]:
             with patch("shot.Path.is_file", return_value=True), patch("shot.run") as run:

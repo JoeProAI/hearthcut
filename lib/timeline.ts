@@ -120,3 +120,8 @@ function clamp(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return min;
   return Math.min(max, Math.max(min, value));
 }
+
+// Absolute deadlines prevent callback jitter from accumulating. Allow 1 ms for early ticks.
+export function captureIndex(elapsed: number, fps: number) {
+  return Math.floor((elapsed + 0.001) * fps);
+}

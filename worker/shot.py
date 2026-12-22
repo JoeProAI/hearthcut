@@ -34,6 +34,25 @@ def put(url, path):
         pass
 
 
+def reference_frame(source, frame, start, end, width, height, last=False):
+    # Preserve presentation timestamps at the exclusive cut, including VFR gaps.
+    output = Path(frame)
+    output.unlink(missing_ok=True)
+    filters = f"settb=AVTB,trim=start={start}:end={end},scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}"
+    options = ["-update", "1"] if last else ["-frames:v", "1"]
+    # Start near the cut for long clips. Widen the search across sparse VFR tails.
+    window = 1
+    while True:
+        seek = max(start, end - window) if last else start
+        ff("-ss", seek, "-copyts", "-start_at_zero", "-i", source,
+           "-vf", filters, "-fps_mode", "passthrough", "-compression_level", "0", *options, frame)
+        if output.is_file() and output.stat().st_size:
+            return
+        if seek == start:
+            raise RuntimeError("No reference frame in the selected trim")
+        window *= 2
+
+
 def generate(job):
     w, h = (1920, 1088) if job["hd"] else (1280, 704)
     last = job["seconds"] * 24
@@ -49,10 +68,9 @@ def generate(job):
                f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}", "still0.png")
             args.extend(["--image", "still0.png", 0, 1])
             continue
-        t = source["start"] if i or job["action"] == "Retake" else max(source["start"], source["end"] - .05)
         frame = f"still{i}.png"
-        ff("-ss", t, "-i", f"input{i}", "-frames:v", 1, "-vf",
-           f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}", frame)
+        reference_frame(f"input{i}", frame, source["start"], source["end"], w, h,
+                        last=i == 0 and job["action"] in ("Extend", "Bridge"))
         args.extend(["--image", frame, last if i else 0, 1])
     run(*args, "--width", w, "--height", h, "--frame-rate", 24, "--num-frames", last + 1,
         "--offload", "none", "--prompt", job["prompt"], "--output-path", "pass.mp4")

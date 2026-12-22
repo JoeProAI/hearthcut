@@ -16,10 +16,10 @@ const config = {
 };
 
 test("ComfyUI needs explicit opt in, private media, weights and a separate worker image", () => {
-  assert.deepEqual(shotAvailability(config), { shots: false, comfy: true });
+  assert.deepEqual(shotAvailability(config), { flashVsr: false, shots: false, comfy: true });
   for (const key of Object.keys(config)) assert.equal(shotAvailability({ ...config, [key]: "" }).comfy, false);
   assert.deepEqual(shotAvailability({ ...config, HEARTHCUT_GPU_IMAGE: "direct", ENABLE_COMFY_SHOTS: "false" }),
-    { shots: true, comfy: false });
+    { flashVsr: false, shots: true, comfy: false });
 });
 
 test("unapproved graphs and disabled engines are rejected before billing", async () => {
@@ -39,4 +39,10 @@ test("unapproved graphs and disabled engines are rejected before billing", async
   } finally {
     process.env = original;
   }
+});
+
+test("FlashVSR requires both direct shots and its own switch", () => {
+  const enabled = { ...config, ENABLE_FLASHVSR: "true" };
+  assert.equal(shotAvailability(enabled).flashVsr, false);
+  assert.equal(shotAvailability({ ...enabled, HEARTHCUT_GPU_IMAGE: "direct" }).flashVsr, true);
 });

@@ -8,6 +8,7 @@ export function shotAvailability(env: Record<string, string | undefined> = proce
     (env.NEON_DATABASE_URL || env.DATABASE_URL)
   );
   return {
+    flashVsr: ready && !!env.HEARTHCUT_GPU_IMAGE && env.ENABLE_FLASHVSR === "true",
     shots: ready && !!env.HEARTHCUT_GPU_IMAGE,
     comfy: !!(
       ready &&

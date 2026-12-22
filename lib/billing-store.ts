@@ -34,6 +34,7 @@ export interface LedgerEntry {
 }
 
 interface WorkspaceAccount {
+  uploads?: { bytes: number; count: number };
   invited?: boolean;
   workspaceId: string;
   credits: number;
@@ -199,6 +200,7 @@ async function transact<T>(
     const [row] = await sql`SELECT state FROM studio_accounts WHERE workspace=${workspace} FOR UPDATE`;
     const account: WorkspaceAccount = row.state;
     const before = account.ledger.length;
+    const uploads = account.uploads;
     enroll(account);
     const data: BillingFile = { workspaces: { [workspace]: account }, sessions: {}, pending: {} };
     if (session) {
@@ -217,11 +219,23 @@ async function transact<T>(
         await sql`UPDATE studio_free_claims SET refunded=true WHERE job=${entry.jobId} AND workspace=${workspace}`;
       await sql`INSERT INTO studio_entries(id,workspace,session_id,entry) VALUES(${entry.id},${workspace},${entry.sessionId ?? null},${JSON.stringify(entry)}::text::jsonb)`;
     }
-    if (account.ledger.length !== before)
+    if (account.ledger.length !== before || uploads !== account.uploads)
       await sql`UPDATE studio_accounts SET state=${JSON.stringify(account)}::text::jsonb WHERE workspace=${workspace}`;
     return result;
   })) as T;
 }
+// Signed PUTs can be used after issuance. Keep the reservation until deletion
+// can be verified, even if the client never confirms the upload.
+export function reserveUpload(workspace: string, size: number) {
+  return transact(workspace, (data) => {
+    const account = accountOf(data, workspace);
+    const { bytes, count } = account.uploads ?? { bytes: 0, count: 0 };
+    if (!Number.isSafeInteger(size) || size < 1 || bytes + size > 5 * 1024 ** 3 || count >= 1000) return false;
+    account.uploads = { bytes: bytes + size, count: count + 1 };
+    return true;
+  });
+}
+
 export function readAccount(workspaceId: string): Promise<PublicAccount> {
   return transact(workspaceId, (data) => toPublic(accountOf(data, workspaceId)));
 }

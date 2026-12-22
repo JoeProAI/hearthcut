@@ -14,6 +14,7 @@ import { deliverySize } from "@/lib/plan";
 import { DEFAULT_MODEL_PICKS, STAGES } from "@/lib/models";
 import { applyTemplateClips, templateById } from "@/lib/templates";
 import {
+  captureIndex,
   createId,
   layoutTrack,
   moveClip,
@@ -894,9 +895,10 @@ export function useEditor() {
           const elapsed = (performance.now() - started) / 1000;
           const at = Math.min(length, elapsed);
           renderInto(exportCanvas, Math.min(at, length - 0.001), 1, true);
-          if (elapsed - lastCapture >= 1 / fps) {
+          const frame = captureIndex(elapsed, fps);
+          if (frame > lastCapture) {
             captureFrame();
-            lastCapture = elapsed;
+            lastCapture = frame;
           }
           setExportProgress(at / length);
           publishTime(at);

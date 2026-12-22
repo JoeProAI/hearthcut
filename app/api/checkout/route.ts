@@ -1,3 +1,4 @@
+import { checkoutOrigin } from "@/lib/checkout-origin";
 import { randomBytes } from "node:crypto";
 import { catalogLineItem, packById, type PackId } from "@/lib/billing";
 import { confirmTestCheckout, openTestCheckout } from "@/lib/billing-store";
@@ -100,7 +101,8 @@ export async function POST(request: Request) {
     });
   }
 
-  const origin = process.env.NODE_ENV === "production" ? "https://studio.dollargif.com" : originOf(request);
+  const origin = checkoutOrigin(originOf(request), stripeKey);
+  if (!origin) return NextResponse.json({ error: "Preview checkout is unavailable." }, { status: 409 });
   const base = {
     key: stripeKey,
     packId: pack.id,

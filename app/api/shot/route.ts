@@ -56,7 +56,7 @@ export async function POST(r: Request) {
       sources.length !== (action === "Bridge" ? 2 : 1))
   )
     return fail("Invalid shot.");
-  if (action === "FlashVSR" && process.env.ENABLE_FLASHVSR !== "true")
+  if (action === "FlashVSR" && !available.flashVsr)
     return fail("FlashVSR requires a validated sparse attention image.", 409);
   const base = shotQuote(creation ? "Retake" : action, hd);
   const spec = {

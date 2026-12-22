@@ -137,6 +137,7 @@ export function ShotPanel({
       owner: false,
       signedIn: false,
       shots: false,
+      flashVsr: false,
       comfy: false,
       watermark: null as boolean | null,
     }),
@@ -216,6 +217,7 @@ export function ShotPanel({
       else if (!hosted && selected.some((r) => r.kind !== "images") && !api.creditView)
         invalid = "Sign in to upload audio or video references.";
     } else if (comfy && !config.comfy) invalid = "ComfyUI is in preview. GPU rendering is off.";
+    else if (action === "FlashVSR" && !config.flashVsr) invalid = "FlashVSR is unavailable.";
     else if (!target || !api.assetFor(target.assetId)?.url) invalid = "Select an imported shot.";
     else if (action === "Bridge" && (!next || !api.assetFor(next.assetId)?.url))
       invalid = "Select a shot with another clip after it.";
@@ -527,6 +529,7 @@ export function ShotPanel({
                 return (
                   <button
                     key={a}
+                    disabled={a === "FlashVSR" && !config.flashVsr}
                     aria-pressed={action === a}
                     onClick={() => {
                       choose(a);

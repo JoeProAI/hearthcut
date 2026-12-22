@@ -5,7 +5,7 @@ import { hostedReady } from "@/lib/studio-access";
 import { workspaceIdFrom } from "@/lib/workspace";
 import { storage } from "@/lib/media";
 import { inspectVideo, museQuote } from "@/lib/muse";
-import { router, validJob, museBody, terminalFailure, imageBytes } from "@/lib/openrouter";
+import { router, validJob, museBody, rejectedRender, imageBytes } from "@/lib/openrouter";
 import { commitLiveJob, refundLiveJob, reserveOwnerRun } from "@/lib/billing-store";
 import { quoteJob } from "@/lib/billing";
 import { createHmac } from "node:crypto";
@@ -40,12 +40,13 @@ export async function POST(r: Request) {
       if (!validJob(b.id) || !validJob(b.job) || b.signature !== sign(b.id, b.job))
         return fail("Unknown render.", 403);
       const poll = await client.poll(b.id);
-      if (!poll.ok) return fail("Could not read render.", 502);
-      const { status } = await poll.json();
-      if (terminalFailure(status)) {
+      const data = await poll.json().catch(() => null);
+      if (rejectedRender(poll.status, data)) {
         await refundLiveJob(w.id, b.job);
         return fail("Render failed. Any Studio credits spent were returned.", 422);
       }
+      if (!poll.ok || typeof data?.status !== "string") return fail("Could not read render.", 502);
+      const { status } = data;
       if (status !== "completed") return Response.json({ status });
       const download = await client.content(b.id);
       if (!download.ok) return fail("Could not download result.", 502);

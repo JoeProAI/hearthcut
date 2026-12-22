@@ -102,9 +102,9 @@ import { canTestPlan } from "../lib/plan-payments";
 
 test("editing workers also need a writable output bucket", () => {
   const ready = { ...config, ENABLE_COMFY_SHOTS: "true" };
-  assert.deepEqual(shotAvailability(ready), { shots: true, comfy: true });
+  assert.deepEqual(shotAvailability(ready), { flashVsr: false, shots: true, comfy: true });
   for (const key of ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "STUDIO_BUCKET"]) {
-    assert.deepEqual(shotAvailability({ ...ready, [key]: "" }), { shots: false, comfy: false });
+    assert.deepEqual(shotAvailability({ ...ready, [key]: "" }), { flashVsr: false, shots: false, comfy: false });
   }
 });
 
