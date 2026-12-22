@@ -262,7 +262,7 @@ export function Editor() {
           </div>
           <div className="pane" hidden={panel !== 4}>
             <h2>Export</h2>
-            <ExportPanel key={destination} api={api} videoFirst={destination === "export"} />
+            <ExportPanel key={destination} api={api} videoFirst />
           </div>
           {panel===5 && <div className="pane"><Music key={api.selectedId} api={api} done={()=>open(2)}/></div>}
         </aside>

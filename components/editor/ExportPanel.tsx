@@ -60,6 +60,7 @@ export function ExportPanel({ api, videoFirst = false }: { api: EditorController
           Reaction GIF
         </button>
       </div>
+      <p className="export-note" role="status">{exporting ? `Rendering ${Math.round(api.exportProgress * 100)}%` : api.status}</p>
       {mode === "webm" ? (
         <>
           <button
@@ -69,7 +70,7 @@ export function ExportPanel({ api, videoFirst = false }: { api: EditorController
           >
             Export MP4 · Free
           </button>
-          <p className="export-note">Full program, captured in the browser. Stays on this machine.</p>
+          <p className="export-note">Includes audio. Keep this tab visible. If MP4 conversion fails, Studio saves WebM.</p>
           <button
             type="button"
             className="btn btn-ghost"

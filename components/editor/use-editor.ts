@@ -280,7 +280,7 @@ export function useEditor() {
     activeVideo.current = null;
   }
 
-  function renderInto(canvas: HTMLCanvasElement, at: number, scale: number) {
+  function renderInto(canvas: HTMLCanvasElement, at: number, scale: number, recording = false) {
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx) return;
     const data = dataRef.current;
@@ -337,7 +337,7 @@ export function useEditor() {
       paintIdle(ctx);
       return;
     }
-    const playingNow = transport.current.playing && transport.current.rate === 1 && !exportingRef.current;
+    const playingNow = recording || transport.current.playing && transport.current.rate === 1 && !exportingRef.current;
     if (activeVideo.current && activeVideo.current !== video) activeVideo.current.pause();
     activeVideo.current = video;
     if (video.readyState >= 2) {
@@ -787,7 +787,7 @@ export function useEditor() {
       MediaRecorder.isTypeSupported(type),
     );
     try {
-      renderInto(exportCanvas, 0, 1);
+      await settleFrame(exportCanvas, 0, 1);
       const stream = exportCanvas.captureStream(0);
       const videoTrack = stream.getVideoTracks()[0] as MediaStreamTrack & { requestFrame?: () => void };
       const captureFrame = () => videoTrack.requestFrame?.();
@@ -817,7 +817,8 @@ export function useEditor() {
         const track = destination.stream.getAudioTracks()[0];
         if (track) stream.addTrack(track);
       }
-      const recorder = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 8_000_000 } : undefined);
+      const nativeMP4 = mp4 && MediaRecorder.isTypeSupported("video/mp4;codecs=avc1.42E01E,mp4a.40.2");
+      const recorder = new MediaRecorder(stream, nativeMP4 ? {mimeType:"video/mp4;codecs=avc1.42E01E,mp4a.40.2",videoBitsPerSecond:8_000_000} : mime ? { mimeType: mime, videoBitsPerSecond: 8_000_000 } : undefined);
       const chunks: Blob[] = [];
       recorder.ondataavailable = (event) => {
         if (event.data.size) chunks.push(event.data);
@@ -832,7 +833,7 @@ export function useEditor() {
         const step = () => {
           const elapsed = (performance.now() - started) / 1000;
           const at = Math.min(length, elapsed);
-          renderInto(exportCanvas, at, 1);
+          renderInto(exportCanvas, Math.min(at, length - 0.001), 1, true);
           if (elapsed - lastCapture >= 1 / fps) {
             captureFrame();
             lastCapture = elapsed;
@@ -844,21 +845,35 @@ export function useEditor() {
         };
         requestAnimationFrame(step);
       });
+      activeVideo.current?.pause();
       recorder.stop();
       await stopped;
       await mix.close();
       const blob = new Blob(chunks, { type: recorder.mimeType || "video/webm" });
+      if (!blob.size) throw Error("Empty recording. Try a different browser.");
+      if (nativeMP4) {
+        downloadBlob(blob, slug(projectName) + ".mp4");
+        setStatus("MP4 saved");
+        return;
+      }
       if (mp4) {
+        try {
         const { Input, BlobSource, WEBM, Conversion, Output, Mp4OutputFormat, BufferTarget } =
           await import("mediabunny");
         const input = new Input({ formats: [WEBM], source: new BlobSource(blob) });
         const output = new Output({ format: new Mp4OutputFormat(), target: new BufferTarget() });
-        const conversion = await Conversion.init({ input, output, video: { codec: "avc" }, audio: { codec: "aac" } });
+        const aac = typeof AudioEncoder !== "undefined" && (await AudioEncoder.isConfigSupported({codec:"mp4a.40.2", sampleRate:48000,numberOfChannels:2,bitrate:128000}).catch(()=>null))?.supported;
+        const conversion = await Conversion.init({ input, output, video: { codec: "avc" }, audio: { codec: aac ? "aac" : "opus" } });
         if (!conversion.isValid || conversion.discardedTracks.length) throw Error("WebCodecs unavailable. Use WebM.");
         await conversion.execute();
         downloadBlob(new Blob([output.target.buffer!], { type: "video/mp4" }), slug(projectName) + ".mp4");
-        setStatus("MP4 SAVED");
+        setStatus(aac || !hasAudio ? "MP4 saved" : "MP4 saved with Opus audio");
         return;
+        } catch {
+          downloadBlob(blob, slug(projectName) + ".webm");
+          setStatus("MP4 encoding unavailable. Saved WebM instead.");
+          return;
+        }
       }
       downloadBlob(blob, slug(projectName) + ".webm");
       setStatus("WEBM PREVIEW SAVED · $0");
@@ -1504,8 +1519,10 @@ function downloadBlob(blob: Blob, filename: string) {
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = filename;
+  document.body.appendChild(anchor);
   anchor.click();
-  URL.revokeObjectURL(url);
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
 function slug(name: string) {
