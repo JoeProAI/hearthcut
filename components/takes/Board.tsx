@@ -39,7 +39,6 @@ const commands = [
 ];
 const sec = (n: number) => n.toFixed(2) + "s";
 const key = "dollargif.takes.v1";
-const names = ["8150552", "8677886", "4440999", "4873241"];
 function save(blob: Blob, name: string) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
@@ -167,6 +166,12 @@ export default function Board({ initialChoice, initialFrames, initialFile, onExi
     load("Scanning…");
     say("");
     try {
+      const isDemo = !file;
+      if (!file && !cached) {
+        const response = await fetch("/reel/pacific-drift-muse-2.mp4");
+        if (!response.ok) throw Error("Could not load Pacific Drift. Please try again.");
+        file = new File([await response.blob()], "Pacific Drift.mp4", {type:"video/mp4"});
+      }
       let f: Frame[] = [];
       if (file) {
         if (file.size > 150 * 1024 * 1024) throw Error("Use a local file under 150 MB.");
@@ -176,15 +181,6 @@ export default function Board({ initialChoice, initialFrames, initialFile, onExi
         });
       } else if(cached) {
         f=cached;
-      } else {
-        const embedded = (window as Window & { footage?: string[] }).footage;
-        for (let i = 0; i < 4; i++) {
-          if (turn !== version.current) return;
-          const chunk = await sample(embedded?.[i] || "/reel/" + names[i] + ".webm", undefined, (p) => {
-            if (turn === version.current) load("Loading sample " + Math.round((i + p) * 25) + "%");
-          });
-          f.push(...chunk);
-        }
       }
       if (turn !== version.current) return;
       const h = findMoments(f),
@@ -200,13 +196,13 @@ export default function Board({ initialChoice, initialFrames, initialFile, onExi
       setPlans(all);
       setHits(h);
       title(file?.name || "Pacific Drift");
-      demo(!file);
+      demo(isDemo);
       rememberFile(file);
       update({
         ...blank,
         shape: settings.shape,
         accent: settings.accent,
-        ...(!file ? { title: "Last light", caption: "One last wave before the sun goes down" } : {}),
+        ...(isDemo ? { title: "Pacific Drift", caption: "Inside the wave at sunset" } : {}),
       });
       select(choice ?? settings.winner);
       type("");
@@ -458,7 +454,7 @@ export default function Board({ initialChoice, initialFrames, initialFile, onExi
             </section>
             <footer>
               Local study · Drop a 2 to 30 second clip anywhere. Preview GIFs are silent.{" "}
-              {sampleMode ? "Sample footage from Pexels." : ""}
+              {sampleMode ? "Generated with Muse Video 2." : ""}
             </footer>
           </section>
           <aside ref={panel}>

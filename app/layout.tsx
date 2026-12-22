@@ -4,9 +4,9 @@ import "@fontsource/ibm-plex-mono/latin-600.css";
 import "./globals.css";
 
 export const metadata = {
-  title: "DollarGIF Studio | Video editor, GIF maker and AI images",
+  title: "DollarGIF Studio | Muse Video 2 and video editor",
   icons: { apple: "/brand/dollargif/apple-icon.png" },
-  description: "Edit clips, add captions and export GIFs for free. Generate images and videos from prompts with Muse.",
+  description: "Generate a shot with Muse Video 2 or edit Pacific Drift, a real Muse render. Make vertical cuts, captions and covers in your browser.",
 };
 export const viewport = { themeColor: "#03040a" };
 export default function RootLayout({ children }: { children: React.ReactNode }) {

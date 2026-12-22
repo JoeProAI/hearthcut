@@ -1,7 +1,7 @@
 "use client";
 
 import {rate as musicRate,type compose} from "@/engine/score";
-import { synthesizeBeatBed } from "@/engine/demo-audio";
+
 import { paintFramed, paintIdle } from "@/engine/frame";
 import { encodeLoopingGif } from "@/engine/gif";
 import { paintRecipe } from "@/engine/recipes";
@@ -511,31 +511,22 @@ export function useEditor() {
     setBusy("demo");
     setStatus("Loading Pacific Drift");
     try {
-      const duration = 12;
-      const bed = await synthesizeBeatBed(duration, 80);
-      const peaks = waveformPeaks(bed.buffer.getChannelData(0), 640);
+      const duration = 5;
+      const url = "/reel/pacific-drift-muse-2.mp4";
+      const res = await fetch(url);
+      if (!res.ok) throw Error("Pacific Drift is unavailable");
+      const buffer = await getAudio().decodeAudioData(await res.arrayBuffer());
+      const peaks = waveformPeaks(buffer.getChannelData(0),640);
       const audioId = createId("asset");
-      const pictures: Asset[] = [
-        ["Cape light", "8150552"],
-        ["First steps", "8677886"],
-        ["Whitewater", "4440999"],
-        ["Afterglow", "4873241"],
-      ].map(([name, id]) => ({
-        id: createId("asset"),
-        name: name + ".webm",
-        kind: "video",
-        duration: 3,
-        width: 1280,
-        height: 720,
-        url: "/reel/" + id + ".webm",
-      }));
+      const pictures: Asset[] = [{id:createId("asset"),name:"Pacific Drift · Muse Video 2.mp4",
+        kind:"video",duration,width:1280,height:720,url}];
       setDemo(true);
       setComparison(null);
       const audioAsset: Asset = {
         id: audioId,
-        name: "Undertow · Demo beat",
+        name: "Pacific Drift · Wave audio",
         kind: "audio",
-        duration: bed.buffer.duration,
+        duration: buffer.duration,
         width: 0,
         height: 0,
       };
@@ -555,12 +546,12 @@ export function useEditor() {
       videos.current.forEach((video) => video.remove());
       videos.current.clear();
       buffers.current.clear();
-      buffers.current.set(audioId, bed.buffer);
+      buffers.current.set(audioId, buffer);
       setAssets([...pictures, audioAsset]);
       const clips = pictures.map(makeClip);
       setVideoClips(clips);
       setAudioClips([makeClip(audioAsset)]);
-      setBeatsByAsset((current) => ({ ...current, [audioId]: bed.beats }));
+      setBeatsByAsset((current) => ({ ...current, [audioId]: detectBeats(buffer.getChannelData(0), buffer.sampleRate) }));
       setPeaksByAsset((current) => ({ ...current, [audioId]: peaks }));
       setAspectState("16:9");
       setFps(30);
@@ -576,7 +567,7 @@ export function useEditor() {
       setContactSheet(false);
       setSelectedId(clips[0].id);
       setProjectName("Pacific Drift");
-      setStatus("Sample reel · 4 shots");
+      setStatus("Muse Video 2 · 5 seconds");
     } catch (error) {
       setStatus(error instanceof Error ? error.message.toUpperCase() : "DEMO REEL FAILED");
     } finally {

@@ -381,7 +381,7 @@ export function StartHere({
                 setClip("sample");
               }}
             >
-              <video aria-hidden="true" playsInline muted preload="metadata" src="/reel/4440999.webm#t=1.1" />
+              <video aria-hidden="true" playsInline muted preload="metadata" src="/reel/pacific-drift-muse-2.mp4#t=1.1" />
               <span>
                 <small>DAILY CHALLENGE</small>
                 <strong>
@@ -451,11 +451,11 @@ export function StartHere({
                 )
               )}
             </article> : <article>
-              <div><Clapperboard size={19} />Stock footage project</div>
+              <div><Clapperboard size={19} />Generated with Muse Video 2</div>
               <h3>Edit a wave sequence</h3>
-              <p>Explore five cuts and a cover from a separate 12 second stock reel. No account needed.</p>
+              <p>Make five cuts and a cover from this five second Muse shot. No account needed.</p>
               <button disabled={busy} onClick={() => { setExample(undefined); setClip("sample"); }}>
-                Explore Six Takes <ArrowRight size={15} />
+                Try Six Takes <ArrowRight size={15} />
               </button>
             </article>}
             <article>
