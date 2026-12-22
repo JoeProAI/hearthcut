@@ -168,7 +168,7 @@ export default function Board({ initialChoice, initialFrames, initialFile, onExi
     try {
       const isDemo = !file;
       if (!file && !cached) {
-        const response = await fetch("/reel/pacific-drift-muse-2.mp4");
+        const response = await fetch("/reel/pacific-drift-12.mp4");
         if (!response.ok) throw Error("Could not load Pacific Drift. Please try again.");
         file = new File([await response.blob()], "Pacific Drift.mp4", {type:"video/mp4"});
       }
@@ -202,7 +202,7 @@ export default function Board({ initialChoice, initialFrames, initialFile, onExi
         ...blank,
         shape: settings.shape,
         accent: settings.accent,
-        ...(isDemo ? { title: "Pacific Drift", caption: "Inside the wave at sunset" } : {}),
+        ...(isDemo ? { title: "Pacific Drift", caption: "Last light on the Pacific" } : {}),
       });
       select(choice ?? settings.winner);
       type("");

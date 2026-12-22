@@ -899,12 +899,11 @@
 .workspace .project-actions button:first-child {background:transparent;color:#eaf6ff;border-color:#465566}
 .workspace .project-actions button:first-child:hover {color:#071119}
 .workspace .project-start > small {margin-top:12px}
+.workspace .reel-preview video { background: center / cover url("/reel/pacific-drift-poster.jpg"); }
 @media(max-width:880px){
- .workspace .premiere .project-start {grid-row:1;padding-top:24px}
- .workspace .premiere .reel-preview {grid-row:2}
- .workspace .premiere .reel-preview:after {background:linear-gradient(180deg,#10141d,transparent 30%)}
+ .workspace .premiere .project-start {grid-row:2}
+ .workspace .premiere .reel-preview {grid-row:1}
 }
-
 .workspace .useKey {font-size:14px;color:#a4eaff;text-decoration:underline;text-underline-offset:4px;margin:0 0 18px}
 .workspace .chapter-bar progress {min-width:0;flex:1}
 @media(max-width:420px){

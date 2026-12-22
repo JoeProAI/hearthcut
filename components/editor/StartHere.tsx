@@ -283,9 +283,9 @@ export function StartHere({
         ) : (
           <section className="premiere">
             <div className="project-start">
-              <div className="directorTag">TEXT TO VIDEO · 5 SEC</div>
+              <div className="directorTag">PACIFIC DRIFT · 4 SHOTS · 12 SEC</div>
               <h1>Muse Video 2</h1>
-              <p>Describe a shot. Generate it, then cut it into a reel right here.</p>
+              <p>Edit the four shots in Pacific Drift or describe your own 5 second scene.</p>
               <label className="sceneField">Shot direction
                 <textarea value={scene} maxLength={4000} rows={4} onChange={event => setScene(event.target.value)}
                   placeholder="Describe the subject, camera movement and sound…" />
@@ -330,8 +330,7 @@ export function StartHere({
             </div>
             <ReelPreview
               open={() => {
-                setExample(undefined);
-                setClip("sample");
+                enter("editor");
               }}
             />
           </section>
@@ -381,7 +380,7 @@ export function StartHere({
                 setClip("sample");
               }}
             >
-              <video aria-hidden="true" playsInline muted preload="metadata" src="/reel/pacific-drift-muse-2.mp4#t=1.1" />
+              <video aria-hidden="true" playsInline muted preload="none" poster="/reel/pacific-drift-poster.jpg" src="/reel/pacific-drift-preview.mp4" />
               <span>
                 <small>DAILY CHALLENGE</small>
                 <strong>
@@ -453,7 +452,7 @@ export function StartHere({
             </article> : <article>
               <div><Clapperboard size={19} />Generated with Muse Video 2</div>
               <h3>Edit a wave sequence</h3>
-              <p>Make five cuts and a cover from this five second Muse shot. No account needed.</p>
+              <p>Make five cuts and a cover from the 12 second Muse reel. No account needed.</p>
               <button disabled={busy} onClick={() => { setExample(undefined); setClip("sample"); }}>
                 Try Six Takes <ArrowRight size={15} />
               </button>

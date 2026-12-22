@@ -511,9 +511,9 @@ export function useEditor() {
     setBusy("demo");
     setStatus("Loading Pacific Drift");
     try {
-      const duration = 5;
-      const url = "/reel/pacific-drift-muse-2.mp4";
-      const res = await fetch(url);
+      const duration = 12;
+      const url = "/reel/pacific-drift-12.mp4";
+      const res = await fetch(url, {priority:"low"});
       if (!res.ok) throw Error("Pacific Drift is unavailable");
       const buffer = await getAudio().decodeAudioData(await res.arrayBuffer());
       const peaks = waveformPeaks(buffer.getChannelData(0),640);
@@ -548,7 +548,7 @@ export function useEditor() {
       buffers.current.clear();
       buffers.current.set(audioId, buffer);
       setAssets([...pictures, audioAsset]);
-      const clips = pictures.map(makeClip);
+      const clips = [0,3,6,9].map(inPoint => ({...makeClip(pictures[0]), inPoint, outPoint: inPoint+3}));
       setVideoClips(clips);
       setAudioClips([makeClip(audioAsset)]);
       setBeatsByAsset((current) => ({ ...current, [audioId]: detectBeats(buffer.getChannelData(0), buffer.sampleRate) }));
@@ -567,7 +567,7 @@ export function useEditor() {
       setContactSheet(false);
       setSelectedId(clips[0].id);
       setProjectName("Pacific Drift");
-      setStatus("Muse Video 2 · 5 seconds");
+      setStatus("Muse Video 2 · 4 shots · 12 seconds");
     } catch (error) {
       setStatus(error instanceof Error ? error.message.toUpperCase() : "DEMO REEL FAILED");
     } finally {
