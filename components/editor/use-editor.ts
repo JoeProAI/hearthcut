@@ -347,7 +347,7 @@ export function useEditor() {
           if (drift > 0.08) video.currentTime = local;
           void video.play().catch(() => undefined);
         } else if (drift > 0.35) video.currentTime = local;
-      } else if (drift > 0.045) {
+      } else if (drift > (exportingRef.current ? 0.001 : 0.045)) {
         video.pause();
         video.currentTime = local;
       }
@@ -765,6 +765,57 @@ export function useEditor() {
     }
   }
 
+  async function encodeTimeline(canvas: HTMLCanvasElement, duration: number, mp4: boolean) {
+    const { Output, BufferTarget, CanvasSource, AudioBufferSource, Mp4OutputFormat, WebMOutputFormat, canEncodeVideo, canEncodeAudio } = await import("mediabunny");
+    const rate = 48000;
+    const mix = new OfflineAudioContext(2, Math.ceil(duration * rate), rate);
+    let audible = false;
+    for (const clip of [...layoutTrack(audioClips), ...layoutTrack(videoClips)]) {
+      const buffer = buffers.current.get(clip.assetId);
+      if (!buffer || clip.start >= duration) continue;
+      const source = mix.createBufferSource();
+      source.buffer = buffer;
+      const gain = mix.createGain();
+      gain.gain.value = clip.volume;
+      source.connect(gain).connect(mix.destination);
+      source.start(clip.start, clip.inPoint, clip.outPoint - clip.inPoint);
+      audible = true;
+    }
+    const pcm = audible ? await mix.startRendering() : null;
+    await settleFrame(canvas, 0, 1);
+    const codec = mp4 ? "avc" : "vp9";
+    const bitrate = 8_000_000;
+    if (!await canEncodeVideo(codec, { width: canvas.width, height: canvas.height, bitrate, frameRate: fps }))
+      throw Error("No video encoder");
+    const aac = pcm && mp4 && await canEncodeAudio("aac", { sampleRate:rate, numberOfChannels:2, bitrate:128000 });
+    const output = new Output({target:new BufferTarget(),format:mp4 ? new Mp4OutputFormat() : new WebMOutputFormat()});
+    const track = new CanvasSource(canvas, {codec, bitrate});
+    output.addVideoTrack(track,{frameRate:fps});
+    const sound = pcm ? new AudioBufferSource({codec:aac ? "aac" : "opus",bitrate:128000}) : null;
+    if (sound) output.addAudioTrack(sound);
+    await output.start();
+    try {
+      const count = Math.ceil(duration * fps);
+      const draw = async () => {
+        for (let i = 0; i < count; i++) {
+          const at = i / fps;
+          await settleFrame(canvas, at, 1);
+          await track.add(at, Math.min(1 / fps, duration - at));
+          setExportProgress((i + 1) / count);
+        }
+        track.close();
+      };
+      await Promise.all([draw(), pcm && sound ? sound.add(pcm).then(()=>sound.close()) : Promise.resolve()]);
+      await output.finalize();
+      const ext = mp4 ? "mp4" : "webm";
+      downloadBlob(new Blob([output.target.buffer!], {type:"video/"+ext}), slug(projectName)+"."+ext);
+      setStatus(ext.toUpperCase() + " saved · " + count + " frames" + (pcm ? aac ? " · AAC" : " · Opus" : ""));
+    } catch (error) {
+      await output.cancel().catch(()=>{});
+      throw error;
+    }
+  }
+
   async function exportWebm(mp4 = false) {
     if (busy) return;
     const length = videoDuration;
@@ -787,6 +838,15 @@ export function useEditor() {
       MediaRecorder.isTypeSupported(type),
     );
     try {
+      // Frame timestamps must not depend on browser painting speed.
+      if (length <= 60 && typeof VideoEncoder !== "undefined") {
+        try {
+          await encodeTimeline(exportCanvas, length, mp4);
+          return;
+        } catch {
+          setStatus("Using browser recording fallback. Keep this tab visible.");
+        }
+      }
       await settleFrame(exportCanvas, 0, 1);
       const stream = exportCanvas.captureStream(0);
       const videoTrack = stream.getVideoTracks()[0] as MediaStreamTrack & { requestFrame?: () => void };
