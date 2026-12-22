@@ -3,14 +3,18 @@ import json
 import math
 import os
 import re
+import shutil
 import signal
+import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 import subprocess
 import sys
 import urllib.request
 from pathlib import Path
 
+WEIGHT_ROOT = Path("/weights")
 WEIGHTS = {
     "transformer": "diffusion_models/ltx-2.5-22b-distilled-transformer-bf16",
     "text-encoder": "text_encoders/gemma4-12b-with-proj-ltx-2.5-bf16",
@@ -53,15 +57,38 @@ def reference_frame(source, frame, start, end, width, height, last=False):
         window *= 2
 
 
+def stage_weight(source):
+    """Stream from the FUSE mount so safetensors can mmap a local file."""
+    cache = Path(os.environ.get("STUDIO_LOCAL_WEIGHTS", "/tmp/studio-weights")).absolute()
+    target = cache / source.relative_to(WEIGHT_ROOT)
+    size = source.stat().st_size
+    if target.is_file() and target.stat().st_size == size:
+        return target
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with source.open("rb") as src:
+        tmp = tempfile.NamedTemporaryFile(dir=target.parent, delete=False)
+        try:
+            with tmp:
+                shutil.copyfileobj(src, tmp, length=16 * 1024 * 1024)
+                if tmp.tell() != size:
+                    raise OSError(f"Incomplete copy of {source}")
+            os.replace(tmp.name, target)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
+    return target
+
+
 def generate(job):
     w, h = (1920, 1088) if job["hd"] else (1280, 704)
     last = job["seconds"] * 24
     args = ["/opt/ltx/.venv/bin/python", "-m", "ltx_pipelines.distilled"]
-    for flag, name in WEIGHTS.items():
-        path = Path("/weights", name + ".safetensors")
-        if not path.is_file():
-            raise RuntimeError("Incomplete weight volume")
-        args.extend(["--" + flag + "-path", path])
+    sources = [WEIGHT_ROOT / (name + ".safetensors") for name in WEIGHTS.values()]
+    if not all(path.is_file() for path in sources):
+        raise RuntimeError("Incomplete weight volume")
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        for flag, path in zip(WEIGHTS, pool.map(stage_weight, sources)):
+            args.extend(["--" + flag + "-path", path])
     for i, source in enumerate(job["inputs"]):
         if job["action"] == "ImageVideo":
             ff("-i", "input0", "-frames:v", 1, "-vf",
@@ -115,10 +142,12 @@ def image_graph(prompt):
 
 def generate_image(job):
     root = Path.cwd()
-    if not Path("/weights/checkpoints/sd_xl_base_1.0.safetensors").is_file():
+    checkpoint = WEIGHT_ROOT / "checkpoints/sd_xl_base_1.0.safetensors"
+    if not checkpoint.is_file():
         raise RuntimeError("Missing SDXL checkpoint")
+    cache = stage_weight(checkpoint).parent.parent
     config = root / "models.yaml"
-    config.write_text("studio:\n  base_path: /weights/\n  checkpoints: checkpoints/\n")
+    config.write_text(f"studio:\n  base_path: {json.dumps(str(cache))}\n  checkpoints: checkpoints/\n")
     out = root / "stills"
     out.mkdir(exist_ok=True)
     server = subprocess.Popen(
