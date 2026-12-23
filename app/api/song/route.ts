@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { watermarkEnabled } from "@/lib/crew";
 import { allowBurst } from "@/lib/limits";
 import { storage } from "@/lib/media";
+import { workspaceIdFrom } from "@/lib/workspace";
 import { analyzeDemoSong, analyzeSongBytes, planFromAnalysis, readUpload } from "@/lib/song-audio";
 import { analysisFromSamples, decodeWav, isSongAnalysis } from "@/lib/song-decode";
 import { retainSongAudio } from "@/lib/song-files";
@@ -26,6 +27,22 @@ export const runtime = "nodejs";
 export const maxDuration = 800;
 
 const fail = (error: string, status = 400) => NextResponse.json({ error }, { status });
+const MEDIA_NAME = /^[a-f0-9-]{36}\.(mp3|wav|m4a)$/;
+
+async function readIntakeAudio(request: Request, name: string): Promise<Uint8Array | null> {
+  if (!MEDIA_NAME.test(name) || !process.env.STUDIO_BUCKET) return null;
+  const owners = ["song-intake"];
+  const workspace = await workspaceIdFrom(request);
+  if ("id" in workspace) owners.unshift(workspace.id);
+  for (const owner of owners) {
+    try {
+      return new Uint8Array(await storage(owner).read(name));
+    } catch {
+      /* Try the anonymous intake namespace after the signed-in workspace. */
+    }
+  }
+  return null;
+}
 
 function burstKey(request: Request) {
   return request.headers.get("x-vercel-forwarded-for") || request.headers.get("x-forwarded-for") || "song-anon";
@@ -80,12 +97,13 @@ export async function POST(request: Request) {
       if (typeof record.audioName === "string" && typeof record.audioJobId === "string") {
         const stored = await getSongObject(record.audioJobId, record.audioName);
         if (stored) audioBytes = new Uint8Array(stored);
-      } else if (typeof record.audioName === "string" && typeof record.audioWorkspace === "string") {
-        try {
-          audioBytes = new Uint8Array(await storage(record.audioWorkspace).read(record.audioName));
-        } catch {
-          audioBytes = null;
-        }
+      } else if (typeof record.audioName === "string") {
+        audioBytes = await readIntakeAudio(request, record.audioName);
+      }
+      if (!audioBytes && typeof record.audioBase64 === "string") {
+        const inline = Uint8Array.from(Buffer.from(record.audioBase64, "base64"));
+        if (inline.byteLength > 3 * 1024 * 1024) return fail("Decode large songs in the browser and upload them to studio storage.", 413);
+        if (inline.byteLength >= 64) audioBytes = inline;
       }
       const sourceKind = record.source === "suno" ? "suno" : "upload";
       return finishPlan(
@@ -203,7 +221,15 @@ async function finishPlan(
   if (!gate.ok) return fail(`Keyframe QC failed for ${gate.failed.join(", ")}.`, 422);
   job.status = "keyframes";
   job.workers = planSongWorkers(job);
-  if (audioBytes) await retainSongAudio(job, audioBytes, source.kind === "upload" ? "upload.wav" : "suno.mp3");
+  if (audioBytes) {
+    const label = source.label.toLowerCase();
+    const filename = label.endsWith(".wav") || label.endsWith(".m4a") || label.endsWith(".mp3")
+      ? label
+      : source.kind === "upload"
+        ? "upload.mp3"
+        : "suno.mp3";
+    await retainSongAudio(job, audioBytes, filename);
+  }
 
   const action = record.action === "live" || record.action === "dry-run" ? record.action : "plan";
   if (action === "plan") {

@@ -1,10 +1,15 @@
 """Render song shots on a spot GPU with LTX-2.5. Stand-ins are opt-in for local checks."""
+import base64
 import json
 import os
+import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
+import urllib.parse
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -63,17 +68,69 @@ def weights_ready():
     return all((WEIGHT_ROOT / (name + ".safetensors")).is_file() for name in WEIGHTS.values())
 
 
+def keyframe_bytes(shot):
+    keyframe = str(shot.get("keyframe") or "")
+    if not keyframe.startswith("data:image/") or "," not in keyframe:
+        return None
+    header, payload = keyframe.split(",", 1)
+    if ";base64" in header:
+        return base64.b64decode(payload)
+    return urllib.parse.unquote_to_bytes(payload)
+
+
+def palette_png(shot, still):
+    keyframe = urllib.parse.unquote(str(shot.get("keyframe") or ""))
+    match = re.search(r"rgb\((\d+),(\d+),(\d+)\)", keyframe)
+    color = tuple(int(match.group(i)) for i in (1, 2, 3)) if match else (20, 36, 184)
+    width, height = 1280, 704
+    row = b"\x00" + bytes(color) * width
+    raw = row * height
+
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+    still.write_bytes(
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(raw, 9))
+        + chunk(b"IEND", b"")
+    )
+
+
+def write_still(shot, still):
+    raw = keyframe_bytes(shot)
+    if raw:
+        source = Path(str(still) + ".src")
+        source.write_bytes(raw)
+        try:
+            run(
+                "ffmpeg", "-nostdin", "-loglevel", "error", "-y",
+                "-i", str(source),
+                "-vf", "scale=1280:704:force_original_aspect_ratio=increase,crop=1280:704",
+                "-frames:v", "1", str(still),
+            )
+        except (subprocess.CalledProcessError, OSError):
+            still.unlink(missing_ok=True)
+        finally:
+            source.unlink(missing_ok=True)
+        if still.is_file() and still.stat().st_size > 0:
+            return
+        palette_png(shot, still)
+        return
+    run(
+        "ffmpeg", "-nostdin", "-loglevel", "error", "-y",
+        "-f", "lavfi", "-i", "color=c=0x1424b8:s=1280x704:d=0.04:r=24",
+        "-frames:v", "1", str(still),
+    )
+
+
 def try_ltx(shot, dest, take):
     if not weights_ready():
         return False
     duration = max(0.5, min(5.0, float(shot.get("duration") or 1)))
     frames = int(round(duration * 24)) + 1
     still = Path(str(dest) + ".png")
-    run(
-        "ffmpeg", "-nostdin", "-loglevel", "error", "-y",
-        "-f", "lavfi", "-i", "color=c=0x1424b8:s=1280x704:d=0.04:r=24",
-        "-frames:v", "1", str(still),
-    )
+    write_still(shot, still)
     args = ["/opt/ltx/.venv/bin/python", "-m", "ltx_pipelines.distilled"]
     sources = [WEIGHT_ROOT / (name + ".safetensors") for name in WEIGHTS.values()]
     with ThreadPoolExecutor(max_workers=3) as pool:

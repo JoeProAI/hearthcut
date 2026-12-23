@@ -125,12 +125,40 @@ test("browser beat analysis plans a storyboard and dry-run keeps the uploaded wa
   assert.equal(master.headers.get("content-type"), "video/mp4");
 });
 
+test("small browser uploads keep the song when studio storage is unset", async () => {
+  delete process.env.STUDIO_BUCKET;
+  const bytes = wavBytes(8, 96);
+  const decoded = decodeWav(bytes);
+  const analysis = analysisFromSamples(decoded.samples, decoded.sampleRate);
+  const planned = await songPost(
+    new Request("http://localhost/api/song", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        analysis,
+        audioBase64: Buffer.from(bytes).toString("base64"),
+        audioWorkspace: "firebase:someone-else",
+        action: "plan",
+        pipeline: "fast",
+        parallelism: 2,
+        creditCapUsd: 6,
+        source: "upload",
+        label: "clip.wav",
+      }),
+    }),
+  );
+  assert.equal(planned.status, 200);
+  const job = await planned.json();
+  assert.ok(job.audioName);
+  assert.match(job.audioName, /\.wav$/);
+});
+
 test("song upload presign stays closed without a studio bucket and oversized bodies are rejected", async () => {
   delete process.env.STUDIO_BUCKET;
   const upload = await songUpload(
     new Request("http://localhost/api/song/upload", {
       method: "POST",
-      headers: { "content-type": "application/json", origin: "http://localhost" },
+      headers: { "content-type": "application/json", origin: "http://127.0.0.1:3000", host: "127.0.0.1:3000" },
       body: JSON.stringify({ ext: "mp3", size: 8_000_000 }),
     }),
   );

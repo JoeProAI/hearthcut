@@ -8,8 +8,17 @@ import { workspaceIdFrom } from "@/lib/workspace";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
+function sameOrigin(request: Request) {
+  const origin = request.headers.get("origin");
+  if (!origin) return false;
+  if (origin === new URL(request.url).origin) return true;
+  const host = request.headers.get("x-forwarded-host") || request.headers.get("host");
+  const proto = request.headers.get("x-forwarded-proto") || new URL(request.url).protocol.replace(":", "");
+  return !!host && origin === `${proto}://${host}`;
+}
+
 export async function POST(request: Request) {
-  if (request.headers.get("origin") !== new URL(request.url).origin || !request.headers.get("content-type")?.startsWith("application/json")) {
+  if (!sameOrigin(request) || !request.headers.get("content-type")?.startsWith("application/json")) {
     return NextResponse.json({ error: "Invalid upload request." }, { status: 403 });
   }
   if (!songStorageReady()) {

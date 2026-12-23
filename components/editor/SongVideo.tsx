@@ -138,6 +138,16 @@ export function SongVideo({ watermark }: { watermark: boolean }) {
         const analysis = await analyzeBlob(blob);
         if (previewUrl) URL.revokeObjectURL(previewUrl);
         setPreviewUrl(URL.createObjectURL(blob));
+        let audioBase64: string | undefined;
+        if (!stored) {
+          if (blob.size > 3 * 1024 * 1024) {
+            throw new Error("Songs over 3 MB need studio storage before they can be planned.");
+          }
+          const bytes = new Uint8Array(await blob.arrayBuffer());
+          let binary = "";
+          for (let index = 0; index < bytes.length; index += 1) binary += String.fromCharCode(bytes[index]!);
+          audioBase64 = btoa(binary);
+        }
         next = await readError(
           await fetch("/api/song", {
             method: "POST",
@@ -147,8 +157,8 @@ export function SongVideo({ watermark }: { watermark: boolean }) {
               source,
               label,
               audioName: stored?.audioName,
-              audioWorkspace: stored?.audioWorkspace,
               audioJobId: stored?.audioJobId,
+              audioBase64,
               action: "plan",
               pipeline,
               parallelism,

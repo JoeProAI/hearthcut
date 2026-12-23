@@ -16,7 +16,7 @@ npm run dev
 4. Lock or regenerate keyframes before any GPU pass.
 5. Choose **Dry-run multi-GPU plan · $0**.
 
-`POST /api/song` with `{ "demo": true, "action": "plan" }` returns the same plan. Uploaded songs post `{ "analysis": { "durationSec", "bpm", "beats", "energy" } }`. `POST /api/song/:id` with `{ "action": "dry-run" }` finishes the $0 pass. Job records persist in Neon when `DATABASE_URL` is set, otherwise Upstash/KV, with an in-process fallback for local tests. Exports land in `STUDIO_BUCKET` when that bucket is configured.
+`POST /api/song` with `{ "demo": true, "action": "plan" }` returns the same plan. Uploaded songs post `{ "analysis": { "durationSec", "bpm", "beats", "energy" } }`. Songs up to 3 MB also send the audio so the job can keep the original track. Larger songs upload through a presigned studio URL, and the server reads that object from the signed-in workspace or the anonymous intake namespace. `POST /api/song/:id` with `{ "action": "dry-run" }` finishes the $0 pass. Job records persist in Neon when `DATABASE_URL` is set, otherwise Upstash/KV, with an in-process fallback for local tests. Exports land in `STUDIO_BUCKET` when that bucket is configured.
 
 ## Live Daytona
 
