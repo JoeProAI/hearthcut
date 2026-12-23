@@ -6,6 +6,8 @@ Target only studio.dollargif.com. No storefront changes. Keep all switches off u
 
 Select an imported beat. Retake replaces it, using its first frame and the requested duration. Extend inserts a continuation. Bridge inserts a shot conditioned on both sides of the cut. The worker returns synced audio with generated footage. The original file remains in the bin. Finish passes accept up to five seconds. Compare 3× also works with a locally supplied matching result. Drag the seam, move the loupe, play at half speed, then keep or restore. The monitor compares raw sources, before grading and captions. MP4 uses a WebCodecs transcode of the local recording. WebM remains available on browsers without AVC or AAC encoding.
 
+Song to Video is a separate Studio mode. Dry-run builds the beat grid, storyboard and multi-GPU shard plan at $0. Live song renders stay behind `ENABLE_SONG_VIDEO` and the same spot, snapshot, 15-minute and cleanup rules. See SONG_VIDEO.md.
+
 The older whole reel controls produce scripts and dry runs. Production refuses the legacy synthetic live job endpoint. Shot prices are separate from the old whole reel bands. The browser demo uses the local Pacific Drift practice reel. See public/reel/credits.txt for sources. To enable verified samples, set `NEXT_PUBLIC_BENCHMARK_ORIGIN=/benchmarks` before building. Media loads 720p.mp4 and 1080p.mp4 directly. Compare uses the reconstructed source.mp4 and originals/hearthcut_bench_60fps.mp4 (SeedVR2 plus RIFE). The standalone intermediates were never saved. See HANDOFF_ASSETS.md for provenance.
 
 ## Provision in staging

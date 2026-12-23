@@ -258,6 +258,11 @@ export const guides: Guide[] = [
         "If you need help, include the tool, approximate time, file type, duration and the visible error. Remove keys and private media links.",
       ],
       [
+        "Song to Video",
+        "Open Song to Video from Studio home or /?song=1. Upload MP3, WAV or M4A, or paste a Suno URL. Analyze beats, lock keyframes, then dry-run the multi-GPU plan at $0 before any live spot render.",
+        "Fast LTX-2.5 Multi-Take uses three takes per shot. Hybrid Max-Quality adds Wan hero shots, SeedVR2 and RIFE. Set GPU parallelism from 1 to 8 and a hard per-job cap. Live Daytona stays closed until ENABLE_SONG_VIDEO is authorized.",
+      ],
+      [
         "Export has no sound",
         "GIF previews are silent. Use Video export for audio. Check the source track, mute control and clip volume. When transferring from Six Takes, only source audio and timing move to the timeline.",
       ],

@@ -2,7 +2,7 @@
 
 See [Studio release notes](STUDIO.md) for the current editor, deployment gates, authentication, storage and worker setup. The original whole reel live mode below is development only.
 
-Browser edit bay for picture, sound, and spot-GPU automation. The timeline plays in the page. The same cut list can dry-run a Daytona sandbox plan at $0, or launch a spot GPU when `DAYTONA_API_KEY` is set.
+Browser edit bay for picture, sound, and spot-GPU automation. Song to Video lives at `/?song=1` and can dry-run a beat-locked multi-GPU plan at $0. See [SONG_VIDEO.md](SONG_VIDEO.md). The timeline plays in the page. The same cut list can dry-run a Daytona sandbox plan at $0, or launch a spot GPU when `DAYTONA_API_KEY` is set.
 
 ## What runs where
 
