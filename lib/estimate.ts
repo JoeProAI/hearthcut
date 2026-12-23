@@ -43,14 +43,14 @@ export function estimateJob(
   if (costUsd > creditCapUsd + 1e-9) {
     blockers.push({
       code: "CREDIT_CAP",
-      message: `Estimated ${costUsd.toFixed(4)} USD at the high spot rate exceeds the ${creditCapUsd.toFixed(2)} USD credit cap.`,
+      message: `Estimated ${costUsd.toFixed(4)} USD exceeds the ${creditCapUsd.toFixed(2)} USD credit cap.`,
     });
   }
   if (runtimeSec > AUTO_STOP_SECONDS) {
-    const reason = ltxBound ? " 4K LTX-2.5 is planned on the slower published wall time." : "";
+    const reason = ltxBound ? " Allow extra time for 4K rendering." : "";
     blockers.push({
       code: "AUTO_STOP_WINDOW",
-      message: `Estimated runtime ${Math.ceil(runtimeSec)}s exceeds the 15-minute spot auto-stop.${reason}`,
+      message: `Estimated runtime ${Math.ceil(runtimeSec)}s exceeds the 15-minute render limit.${reason}`,
     });
   }
   return {

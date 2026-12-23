@@ -4,7 +4,38 @@ export interface Grade {
   sharpen: number;
 }
 
-export interface Clip {
+export const TRANSITIONS = { cut: "Cut", crossfade: "Crossfade", "dip-black": "Dip to black", flash: "Flash" };
+export const BLENDS = { "source-over": "Normal", screen: "Screen", multiply: "Multiply", overlay: "Overlay", "soft-light": "Soft light" };
+export const LOOKS = { none: "None", "35mm-warm": "35mm warm", "teal-cinema": "Teal cinema", "noir-bw": "Noir B&W", "night-glow": "Night glow" };
+
+export interface ClipEffects {
+  transitionIn: keyof typeof TRANSITIONS;
+  transitionDuration: number;
+  blendMode: keyof typeof BLENDS;
+  look: keyof typeof LOOKS;
+  grain: number;
+  vignette: number;
+}
+
+export const DEFAULT_EFFECTS: ClipEffects = {
+  transitionIn: "cut", transitionDuration: 0.5, blendMode: "source-over", look: "none", grain: 0, vignette: 0,
+};
+
+export function normalizeEffects(raw: Partial<ClipEffects>): ClipEffects {
+  const { transitionIn, transitionDuration, blendMode, look, grain, vignette } = raw;
+  return {
+    transitionIn: transitionIn && Object.hasOwn(TRANSITIONS, transitionIn) ? transitionIn : DEFAULT_EFFECTS.transitionIn,
+    transitionDuration: typeof transitionDuration === "number" && Number.isFinite(transitionDuration)
+      ? clamp(transitionDuration, 0.15, 1.5) : DEFAULT_EFFECTS.transitionDuration,
+    blendMode: blendMode && Object.hasOwn(BLENDS, blendMode) ? blendMode : DEFAULT_EFFECTS.blendMode,
+    look: look && Object.hasOwn(LOOKS, look) ? look : DEFAULT_EFFECTS.look,
+    grain: clamp(grain ?? 0, 0, 100),
+    vignette: clamp(vignette ?? 0, 0, 100),
+  };
+}
+
+// Older edits omit effects. All laid-out clips have concrete, bounded values.
+export interface Clip extends Partial<ClipEffects> {
   id: string;
   assetId: string;
   inPoint: number;
@@ -13,10 +44,10 @@ export interface Clip {
   volume: number;
 }
 
-export interface LaidClip extends Clip {
+export type LaidClip = Clip & ClipEffects & {
   start: number;
   end: number;
-}
+};
 
 export const DEFAULT_GRADE: Grade = { contrast: 1, saturation: 1, sharpen: 0 };
 
@@ -28,7 +59,7 @@ export function layoutTrack(clips: Clip[]): LaidClip[] {
   let cursor = 0;
   return clips.map((clip) => {
     const duration = clipDuration(clip);
-    const laid: LaidClip = { ...clip, start: cursor, end: cursor + duration };
+    const laid: LaidClip = { ...clip, ...normalizeEffects(clip), start: cursor, end: cursor + duration };
     cursor += duration;
     return laid;
   });
@@ -51,7 +82,7 @@ export function splitAtTime(clips: Clip[], time: number, margin = 0.12): { clips
   const clip = laid[index];
   const local = clip.inPoint + (time - clip.start);
   const left: Clip = { ...clip, id: createId("clip"), outPoint: local };
-  const right: Clip = { ...clip, id: createId("clip"), inPoint: local };
+  const right: Clip = { ...clip, id: createId("clip"), transitionIn: "cut", inPoint: local };
   const next = clips.slice();
   next.splice(index, 1, left, right);
   return { clips: next, split: true };
@@ -124,4 +155,29 @@ function clamp(value: number, min: number, max: number): number {
 // Absolute deadlines prevent callback jitter from accumulating. Allow 1 ms for early ticks.
 export function captureIndex(elapsed: number, fps: number) {
   return Math.floor((elapsed + 0.001) * fps);
+}
+
+// Center each transition on the existing edit. Limiting each half to half a
+// clip prevents adjacent transitions colliding, without moving audio or cuts.
+export function transitionAt(clips: LaidClip[], at: number) {
+  for (let i = 1; i < clips.length; i++) {
+    const incoming = clips[i];
+    if (incoming.transitionIn === "cut") continue;
+    const outgoing = clips[i - 1];
+    const duration = Math.min(incoming.transitionDuration, clipDuration(outgoing), clipDuration(incoming));
+    const offset = at - incoming.start;
+    if (duration > 0 && Math.abs(offset) <= duration / 2) {
+      return { outgoing, incoming, ...transitionMix(incoming.transitionIn, offset / duration + 0.5) };
+    }
+  }
+  return null;
+}
+
+export function transitionMix(kind: ClipEffects["transitionIn"], fraction: number) {
+  const progress = clamp(fraction, 0, 1);
+  const pulse = 1 - Math.abs(2 * progress - 1);
+  const black = kind === "dip-black" ? pulse : 0;
+  const white = kind === "flash" ? pulse : 0;
+  const inOpacity = kind === "crossfade" ? progress : progress < 0.5 ? 0 : 1 - black - white;
+  return { progress, inOpacity, outOpacity: 1 - inOpacity - black - white, black, white };
 }

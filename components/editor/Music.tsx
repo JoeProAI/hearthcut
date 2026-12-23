@@ -122,7 +122,7 @@ export function Music({ api, done }: { api: EditorController; done: () => void }
     api.pause();
     player.current?.pause();
     say("");
-    wait(cloud ? "Rendering on Daytona…" : "Composing…");
+    wait(cloud ? "Rendering your track…" : "Composing…");
     try {
       if (!cloud) {
         const w = new Worker(new URL("../../engine/music.worker.ts", import.meta.url));
@@ -216,7 +216,7 @@ export function Music({ api, done }: { api: EditorController; done: () => void }
         </label>
         <p>
           {cloud
-            ? sample ? "One free ACE Step track up to 15 seconds. Only your prompt and lyrics go to the GPU." : "Your prompt and lyrics go to a private GPU. Footage stays here. Owner render limits apply."
+            ? sample ? "One free ACE Step track up to 15 seconds. Only your prompt and lyrics are sent for rendering." : "Your prompt and lyrics are sent for rendering. Footage stays here. Owner render limits apply."
             : "Free timing sketch with basic browser sounds. Import a finished song for your final mix."}
         </p>
         <button disabled={videoSpan < 0.5} onClick={scan}>

@@ -1,5 +1,5 @@
 import type { AspectId } from "@/lib/types";
-import type { Grade } from "@/lib/timeline";
+import type { LaidClip, transitionAt } from "@/lib/timeline";
 
 export interface FrameFonts {
   display: string;
@@ -7,62 +7,160 @@ export interface FrameFonts {
   mono: string;
 }
 
+export interface Picture {
+  source: CanvasImageSource;
+  width: number;
+  height: number;
+  clip: LaidClip;
+}
+
+interface FrameOptions {
+  blurFill: boolean;
+  caption: string | null;
+  guides: boolean;
+  aspect: AspectId;
+  fonts: FrameFonts;
+  frame: number;
+}
+
+const filters = {
+  none: "",
+  "35mm-warm": "sepia(38%) saturate(138%) contrast(105%)",
+  "teal-cinema": "contrast(114%) saturate(90%)",
+  "noir-bw": "grayscale(100%) contrast(133%)",
+  "night-glow": "brightness(75%) saturate(140%) contrast(113%)",
+};
+
+const layers = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
+
+// Finish each shot independently so its blend mode never affects its neighbor.
+// A single opaque base plus one alpha pass gives a true linear crossfade.
 export function paintFramed(
   ctx: CanvasRenderingContext2D,
-  source: CanvasImageSource,
-  sourceWidth: number,
-  sourceHeight: number,
-  grade: Grade,
-  options: {
-    blurFill: boolean;
-    caption: string | null;
-    guides: boolean;
-    beat: number;
-    aspect: AspectId;
-    fonts: FrameFonts;
-  },
-): void {
-  const width = ctx.canvas.width;
-  const height = ctx.canvas.height;
-  ctx.clearRect(0, 0, width, height);
+  base: Picture,
+  options: FrameOptions,
+  mix: ReturnType<typeof transitionAt>,
+  incoming?: Picture,
+) {
+  const { width, height } = ctx.canvas;
+  paintPicture(ctx, base, options);
+  if (mix && incoming) {
+    let layer = layers.get(ctx.canvas);
+    if (!layer) {
+      layer = document.createElement("canvas");
+      layers.set(ctx.canvas, layer);
+    }
+    if (layer.width !== width || layer.height !== height) {
+      layer.width = width;
+      layer.height = height;
+    }
+    paintPicture(layer.getContext("2d")!, incoming, options);
+    ctx.save();
+    ctx.globalAlpha = mix.inOpacity;
+    ctx.drawImage(layer, 0, 0);
+    ctx.restore();
+  } else if (mix && (mix.black || mix.white)) {
+    ctx.save();
+    ctx.globalAlpha = mix.black || mix.white;
+    ctx.fillStyle = mix.black ? "#000" : "#fff";
+    ctx.fillRect(0, 0, width, height);
+    ctx.restore();
+  }
+  if (options.caption) drawCaption(ctx, options.caption, width, height, options.fonts);
+  if (options.guides) drawGuides(ctx, width, height, options.aspect, options.fonts);
+}
+
+function paintPicture(ctx: CanvasRenderingContext2D, picture: Picture, options: FrameOptions) {
+  const { source, width: sourceWidth, height: sourceHeight, clip } = picture;
+  const { grade, look, blendMode, grain, vignette } = clip;
+  const { width, height } = ctx.canvas;
   ctx.fillStyle = "#110E14";
   ctx.fillRect(0, 0, width, height);
-  if (options.blurFill) {
+  // Supply a photographic backing even when the side-fill stage is off.
+  const drawnWidth = sourceWidth * height / sourceHeight;
+  if ((options.blurFill && drawnWidth < width) || blendMode !== "source-over") {
     ctx.save();
-    ctx.filter = "blur(18px) brightness(0.55) saturate(1.25)";
     const cover = Math.max(width / sourceWidth, height / sourceHeight);
-    const coverWidth = sourceWidth * cover;
-    const coverHeight = sourceHeight * cover;
-    ctx.drawImage(source, (width - coverWidth) / 2, (height - coverHeight) / 2, coverWidth, coverHeight);
+    const w = sourceWidth * cover;
+    const h = sourceHeight * cover;
+    ctx.filter = `blur(${height / 50}px) brightness(${blendMode === "source-over" ? 0.55 : 0.9}) saturate(1.25) ${filters[look]}`;
+    ctx.drawImage(source, (width - w) / 2, (height - h) / 2, w, h);
     ctx.restore();
-    const vignette = ctx.createRadialGradient(
-      width / 2,
-      height / 2,
-      Math.min(width, height) * 0.2,
-      width / 2,
-      height / 2,
-      Math.max(width, height) * 0.68,
-    );
-    vignette.addColorStop(0, "rgba(3,4,10,0.04)");
-    vignette.addColorStop(1, "rgba(3,4,10,0.78)");
-    ctx.fillStyle = vignette;
-    ctx.fillRect(0, 0, width, height);
+    if (blendMode === "source-over") shadeEdges(ctx, 0.78);
   }
   ctx.save();
-  ctx.filter = `contrast(${grade.contrast}) saturate(${grade.saturation})`;
-  const scale = height / sourceHeight;
-  const drawnWidth = sourceWidth * scale;
+  const filter = `saturate(${grade.saturation}) ${filters[look]}`;
+  if (grade.contrast !== 1 || grade.saturation !== 1 || look !== "none")
+    ctx.filter = `contrast(${grade.contrast}) ${filter}`;
+  ctx.globalCompositeOperation = blendMode;
   const dx = (width - drawnWidth) / 2;
   ctx.drawImage(source, dx, 0, drawnWidth, height);
   if (grade.sharpen > 0.02) {
     ctx.globalCompositeOperation = "overlay";
     ctx.globalAlpha = Math.min(0.4, grade.sharpen * 0.45);
-    ctx.filter = `contrast(${grade.contrast * 1.35}) saturate(${grade.saturation})`;
+    ctx.filter = `contrast(${grade.contrast * 1.35}) ${filter}`;
     ctx.drawImage(source, dx, 0, drawnWidth, height);
   }
   ctx.restore();
-  if (options.caption) drawCaption(ctx, options.caption, width, height, options.fonts);
-  if (options.guides) drawGuides(ctx, width, height, options.aspect, options.fonts);
+  if (look === "teal-cinema" || look === "night-glow") {
+    ctx.save();
+    const night = look === "night-glow";
+    ctx.globalCompositeOperation = night ? "screen" : "soft-light";
+    const wash = ctx.createLinearGradient(0, height, width, 0);
+    wash.addColorStop(0, night ? "#143774" : "#009caa");
+    wash.addColorStop(1, night ? "#60144155" : "#ffa85588");
+    ctx.fillStyle = wash;
+    ctx.fillRect(0, 0, width, height);
+    ctx.restore();
+  }
+  if (vignette) shadeEdges(ctx, vignette / 100);
+  if (grain) paintGrain(ctx, options.frame, grain);
+}
+
+function shadeEdges(ctx: CanvasRenderingContext2D, strength: number) {
+  ctx.save();
+  // Elliptical falloff follows the frame in portrait and landscape.
+  ctx.scale(ctx.canvas.width, ctx.canvas.height);
+  const shade = ctx.createRadialGradient(.5, .5, .18, .5, .5, .7);
+  shade.addColorStop(0, "transparent");
+  shade.addColorStop(1, `rgba(0,0,0,${strength})`);
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, 0, 1, 1);
+  ctx.restore();
+}
+
+// One small tile per timeline frame, independent of playback/encoding order.
+export function grainPixels(bytes: Uint8ClampedArray, frame: number) {
+  let state = Math.imul(frame + 1, 0x9e3779b1);
+  for (let i = 0; i < bytes.length; i += 4) {
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    bytes[i] = bytes[i + 1] = bytes[i + 2] = state >>> 24;
+    bytes[i + 3] = 255;
+  }
+}
+
+let tile: HTMLCanvasElement | undefined;
+let grainFrame = -1;
+function paintGrain(ctx: CanvasRenderingContext2D, frame: number, amount: number) {
+  if (!tile) {
+    tile = document.createElement("canvas");
+    tile.width = tile.height = 192;
+  }
+  if (frame !== grainFrame) {
+    const noise = tile.getContext("2d")!;
+    const pixels = noise.createImageData(tile.width, tile.height);
+    grainPixels(pixels.data, frame);
+    noise.putImageData(pixels, 0, 0);
+    grainFrame = frame;
+  }
+  ctx.save();
+  ctx.globalCompositeOperation = "overlay";
+  ctx.globalAlpha = amount / 300;
+  ctx.fillStyle = ctx.createPattern(tile, "repeat")!;
+  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.restore();
 }
 
 export function paintIdle(ctx: CanvasRenderingContext2D): void {

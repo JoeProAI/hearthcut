@@ -1,3 +1,4 @@
+import { LTX_LENGTH_ERROR } from "./shot-direction";
 import postgres from "postgres";
 import { refundLiveJob } from "./billing-store";
 import { storage } from "./media";
@@ -9,9 +10,9 @@ function pool() {
 export async function beginRender(workspace: string, id: string, action: string, output: string) {
   await pool()`INSERT INTO studio_renders (workspace,id,action,output) VALUES (${workspace},${id},${action},${output})`;
 }
-export async function finishRender(workspace: string, id: string, success: boolean) {
+export async function finishRender(workspace: string, id: string, success: boolean, tooLong = false) {
   if (!success) await refundLiveJob(workspace, id, true);
-  await pool()`UPDATE studio_renders SET stage=${success ? "Ready" : "Failed"},finished_at=now() WHERE workspace=${workspace} AND id=${id} AND finished_at IS NULL`;
+  await pool()`UPDATE studio_renders SET stage=${success ? "Ready" : tooLong ? "Direction too long" : "Failed"},finished_at=now() WHERE workspace=${workspace} AND id=${id} AND finished_at IS NULL`;
 }
 export async function renderList(workspace: string, id: string | null) {
   const sql = pool();
@@ -30,7 +31,8 @@ export async function renderList(workspace: string, id: string | null) {
         id: row.id,
         action: row.action,
         created: row.created_at,
-        stage: row.stage,
+        stage: row.stage === "Direction too long" ? "Failed" : row.stage,
+        ...(row.stage === "Direction too long" ? { error: LTX_LENGTH_ERROR } : {}),
         url: row.stage === "Ready" ? await storage(workspace).get(row.output) : undefined,
       };
     }),

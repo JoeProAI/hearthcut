@@ -1,4 +1,4 @@
-export type SavedRender = { id: string; action: string; created: string; stage: string; url?: string };
+export type SavedRender = { id: string; action: string; created: string; stage: string; error?: string; url?: string };
 export async function waitForRender(result: { jobId?: string; urls?: string[] }, say: (msg: string) => void) {
   if (!result.jobId) return result;
   window.dispatchEvent(new Event("studio-render"));
@@ -11,7 +11,7 @@ export async function waitForRender(result: { jobId?: string; urls?: string[] },
     if (!response.ok) break;
     const job: SavedRender = (await response.json()).renders[0];
     if (!job) break;
-    if (job.stage === "Failed") throw Error("Render failed. Check your returned credits.");
+    if (job.stage === "Failed") throw Error(job.error || "Render failed. Check your returned credits.");
     if (job.url) {
       window.dispatchEvent(new Event("studio-render"));
       say("");

@@ -1,3 +1,4 @@
+import { directionError } from "@/lib/shot-direction";
 import { createHash } from "node:crypto";
 import { validJob, museBody, type MuseInput } from "@/lib/openrouter";
 
@@ -41,6 +42,8 @@ export async function POST(req: Request) {
   let path: string, payload: unknown;
   if (data.op === "check") path = "videos?limit=1";
   else if (data.op === "submit") {
+    const problem = typeof data.input?.prompt === "string" && directionError(data.input.prompt);
+    if (problem) return Response.json({ error: problem }, { status: 400, headers });
     try {
       const submit = build(data.input, createHash("sha256").update("studio-muse:" + key).digest("hex"));
       path = submit.path;

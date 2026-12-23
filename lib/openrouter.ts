@@ -1,3 +1,4 @@
+import { directionError } from "./shot-direction";
 import { MUSE } from "./models";
 import { ratios, sizes } from "./muse";
 
@@ -14,10 +15,10 @@ export type MuseInput = {
 };
 export function museBody(input: MuseInput) {
   const { kind, prompt, count, ratio, size, images, videos, audios, previous } = input;
+  const error = typeof prompt === "string" ? directionError(prompt) : "Add a description to continue.";
+  if (error) throw Error(error);
   const image = kind === "image";
   if (
-    !prompt.trim() ||
-    prompt.length > 5000 ||
     !Number.isInteger(count) ||
     (image
       ? count < 1 || count > 10 || !sizes.includes(size) || videos.length || audios.length || previous

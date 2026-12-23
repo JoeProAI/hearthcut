@@ -1,3 +1,4 @@
+import { BLENDS, LOOKS, TRANSITIONS, normalizeEffects } from "./timeline";
 import { assertKnownPicks } from "./models";
 import { STAGE_IDS } from "./types";
 import type { AspectId, Grade, JobManifest, ManifestCaption, ManifestClip, StageId, TrackId } from "./types";
@@ -70,6 +71,15 @@ function validateClip(raw: unknown): ManifestClip | { error: string } {
   if (inPoint < 0 || outPoint <= inPoint) return { error: "Clip out point must follow the in point." };
   const duration = outPoint - inPoint;
   if (duration < 0.25 || duration > 180) return { error: "Each clip must run between 0.25 and 180 seconds." };
+  for (const [key, choices] of [["transitionIn", TRANSITIONS], ["blendMode", BLENDS], ["look", LOOKS]] as const) {
+    const value = body[key];
+    if (value !== undefined && (typeof value !== "string" || !Object.hasOwn(choices, value)))
+      return { error: "Choose a listed transition, blend and film look." };
+  }
+  for (const key of ["transitionDuration", "grain", "vignette"]) {
+    if (body[key] !== undefined && number(body[key]) === null)
+      return { error: "Transition length, grain and vignette must be numbers." };
+  }
   const grade = validateGrade(body.grade);
   if ("error" in grade) return grade;
   const volume = body.volume === undefined ? 1 : number(body.volume);
@@ -86,6 +96,7 @@ function validateClip(raw: unknown): ManifestClip | { error: string } {
     hasAudio: body.hasAudio === true,
     grade,
     volume,
+    ...(track === "video" ? normalizeEffects(body) : {}),
   };
 }
 

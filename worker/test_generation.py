@@ -6,6 +6,15 @@ import shot
 
 
 class Creation(unittest.TestCase):
+    def test_direction_budget_includes_one_start_token(self):
+        tokenizer = Mock(bos_token_id=1, return_value={"input_ids": [2] * 1023})
+        self.assertTrue(shot.fits_direction(tokenizer, " wave ", 1024))
+        tokenizer.assert_called_once_with("wave", padding=False, truncation=False)
+        tokenizer.return_value = {"input_ids": [2] * 1024}
+        self.assertFalse(shot.fits_direction(tokenizer, "wave", 1024))
+        tokenizer.return_value = {"input_ids": [1] + [2] * 1023}
+        self.assertTrue(shot.fits_direction(tokenizer, "wave", 1024))
+
     def test_reference_frames(self):
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder, "clip.mkv")

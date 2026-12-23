@@ -1,3 +1,4 @@
+import { directionError, LTX_LENGTH_ERROR } from "@/lib/shot-direction";
 import { after } from "next/server";
 import { allowBurst } from "@/lib/limits";
 import { beginRender, finishRender } from "@/lib/renders";
@@ -24,19 +25,24 @@ export async function POST(r: Request) {
   const available = shotAvailability();
   const create = generationAvailability();
   if (!available.shots && !available.comfy && !create.createImage && !create.createVideo)
-    return fail("Studio spot launches are disabled.", 409);
+    return fail("Shot rendering is unavailable.", 409);
   const body = await r.json().catch(() => null);
   if (!body || typeof body !== "object") return fail("Invalid request.");
   const { action, hd, seconds, prompt, sources, cap, expected, comfy = false } = body;
   const creation = isCreation(action) ? action : null;
   const still = creation === "TextImage";
+  const finishing = ["RIFE", "SeedVR2", "FlashVSR"].includes(action);
+  if (typeof prompt === "string" && (!finishing || prompt.length)) {
+    const problem = directionError(prompt);
+    if (problem) return fail(problem);
+  }
   if (creation) {
     if (!validCreation(body)) return fail("Check the prompt, format and credit quote.");
     if (!(still ? create.createImage : create.createVideo)) return fail("Generation is disabled.", 409);
   } else {
     if (typeof comfy !== "boolean" || (comfy && action !== "RIFE" && action !== "SeedVR2"))
-      return fail("Select Smooth or Upscale for ComfyUI.");
-    if (comfy ? !available.comfy : !available.shots) return fail("Selected worker is disabled.", 409);
+      return fail("Choose Smooth or Upscale.");
+    if (comfy ? !available.comfy : !available.shots) return fail("This shot tool is unavailable.", 409);
   }
   const image = (comfy ? process.env.STUDIO_COMFY_IMAGE : process.env.HEARTHCUT_GPU_IMAGE)!;
   const w = await workspaceIdFrom(r);
@@ -51,13 +57,12 @@ export async function POST(r: Request) {
       seconds <= 0 ||
       seconds > 5 ||
       typeof prompt !== "string" ||
-      prompt.length > 4000 ||
       !Array.isArray(sources) ||
       sources.length !== (action === "Bridge" ? 2 : 1))
   )
     return fail("Invalid shot.");
   if (action === "FlashVSR" && !available.flashVsr)
-    return fail("FlashVSR requires a validated sparse attention image.", 409);
+    return fail("FlashVSR is unavailable.", 409);
   const base = shotQuote(creation ? "Retake" : action, hd);
   const spec = {
     ...base,
@@ -90,13 +95,13 @@ export async function POST(r: Request) {
   const runtimeSec = creation ? (still ? 300 : 360) : Math.ceil(spec.seconds + (comfy ? 165 : 100)),
     costUsd = runtimeSec * gpu.usdPerSecond,
     creditCapUsd = resolveCreditCap(cap);
-  if (costUsd > creditCapUsd) return fail("Over the spot cap.", 422);
+  if (costUsd > creditCapUsd) return fail("This render exceeds the spending limit.", 422);
   if (!Number.isInteger(expected) || expected < 0) return fail("Review the quote.");
   if (expected === 0 && !w.person) return fail("Sign in to use Launch Crew credits.", 401);
   if (w.owner && expected !== 0) return fail("Review your owner quote.", 409);
   if (!w.owner && body.ownerQuote === true) return fail("Owner access changed. Review your quote.", 409);
   const crewIp = !w.owner && expected === 0 ? ipKey(r) : undefined;
-  if (!creation && crewIp === null) return fail("Free GPU claims require a verified network address.", 403);
+  if (!creation && crewIp === null) return fail("Free renders require a verified network address.", 403);
   if (crewIp && !(await allowBurst("render", w.id, 5)))
     return fail("Please wait a minute before another free render.", 429);
   const store = storage(w.id);
@@ -135,7 +140,7 @@ export async function POST(r: Request) {
     }
     after(async () => {
       const response = await run();
-      await finishRender(workspace, id, response.ok);
+      await finishRender(workspace, id, response.ok, response.status === 422);
     });
     return Response.json({ jobId: id }, { status: 202 });
   }
@@ -159,7 +164,7 @@ export async function POST(r: Request) {
           resume: (await store.exists(checkpoint)) ? await store.get(checkpoint) : null,
         });
         try {
-          const { reused } = await runStudioJob(
+          const { result, reused } = await runStudioJob(
             workspace,
             {
               workerSource,
@@ -193,6 +198,10 @@ export async function POST(r: Request) {
             },
             background && process.env.STUDIO_WARM_REUSE !== "false" ? 10000 : 0,
           );
+          if ((result.workerResult as { error?: string } | null)?.error === "LTX_PROMPT_TOO_LONG") {
+            if (!background) await refundLiveJob(workspace, id, created);
+            return fail(LTX_LENGTH_ERROR, 422);
+          }
           const elapsedMs = Date.now() - started;
           console.info("studio_gpu", { action, elapsedMs, reused, retried });
           if (crewIp && !retried)
