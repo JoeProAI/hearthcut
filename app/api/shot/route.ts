@@ -87,7 +87,7 @@ export async function POST(r: Request) {
     return fail("Trim to five seconds or less.");
   const gpu = GPU_CLASSES.find((g) => g.id === "rtx-pro-6000")!;
   // Conservative launch budgets pending measurements for new generation modes.
-  const runtimeSec = creation ? (still ? 300 : 240) : Math.ceil(spec.seconds + (comfy ? 165 : 100)),
+  const runtimeSec = creation ? (still ? 300 : 360) : Math.ceil(spec.seconds + (comfy ? 165 : 100)),
     costUsd = runtimeSec * gpu.usdPerSecond,
     creditCapUsd = resolveCreditCap(cap);
   if (costUsd > creditCapUsd) return fail("Over the spot cap.", 422);
@@ -209,7 +209,9 @@ export async function POST(r: Request) {
       }
       if (!(await store.exists(output))) throw Error("Missing output");
       return Response.json({ urls: [await store.get(output)] });
-    } catch {
+    } catch (error) {
+      const message = (error instanceof Error ? error.message : String(error)).replace(/https?:\/\/\S+/gi, "[redacted]");
+      console.error("studio_gpu_failed", { id, action, created, error: message });
       if (created && (await store.completed(output)))
         return Response.json({ urls: [await store.get(output)] });
       if (!background) await refundLiveJob(workspace, id, created);

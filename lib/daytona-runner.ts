@@ -191,6 +191,12 @@ export async function runSpotJob(opts: {
   return result;
 }
 
+interface SessionLogs {
+  output?: string;
+  stdout?: string;
+  stderr?: string;
+}
+
 interface SdkSandbox {
   id: string;
   spot?: boolean;
@@ -204,6 +210,14 @@ interface SdkSandbox {
     downloadFile(remotePath: string, timeout?: number): Promise<Buffer>;
   };
   process: {
+    createSession?(sessionId: string): Promise<void>;
+    executeSessionCommand?(
+      sessionId: string,
+      req: { command: string; runAsync?: boolean },
+    ): Promise<SessionLogs & { cmdId?: string; exitCode?: number }>;
+    getSessionCommand?(sessionId: string, commandId: string): Promise<{ id?: string; exitCode?: number }>;
+    getSessionCommandLogs?(sessionId: string, commandId: string): Promise<SessionLogs>;
+    deleteSession?(sessionId: string): Promise<void>;
     executeCommand(
       command: string,
       cwd?: string,
@@ -260,7 +274,7 @@ export async function createDaytonaRunnerClient(): Promise<RunnerClient> {
   };
 }
 
-function adaptSandbox(sandbox: SdkSandbox): RunnerSandbox {
+export function adaptSandbox(sandbox: SdkSandbox, { pollIntervalMs = 3000 } = {}): RunnerSandbox {
   return {
     id: sandbox.id,
     get spot() {
@@ -282,8 +296,55 @@ function adaptSandbox(sandbox: SdkSandbox): RunnerSandbox {
       return new Uint8Array(file);
     },
     async exec(command, cwd, timeoutSec) {
-      const response = await sandbox.process.executeCommand(command, cwd, undefined, timeoutSec);
-      return { exitCode: response.exitCode, stdout: response.result ?? "" };
+      const proc = sandbox.process;
+      if (
+        timeoutSec <= 60 || !proc.createSession || !proc.executeSessionCommand ||
+        !proc.getSessionCommand || !proc.getSessionCommandLogs || !proc.deleteSession
+      ) {
+        const response = await proc.executeCommand(command, cwd, undefined, timeoutSec);
+        return { exitCode: response.exitCode, stdout: response.result ?? "" };
+      }
+
+      // Keep each toolbox request short even when inference runs for several minutes.
+      const sessionId = `studio-${crypto.randomUUID().slice(0, 12)}`;
+      const deadline = Date.now() + timeoutSec * 1000;
+      const checkDeadline = () => {
+        if (Date.now() >= deadline) throw new Error(`Worker command timed out after ${timeoutSec}s`);
+      };
+      let completed = false;
+      try {
+        await proc.createSession(sessionId);
+        checkDeadline();
+        const fullCmd = cwd && cwd !== "." ? `cd '${cwd.replaceAll("'", `'"'"'`)}' && ${command}` : command;
+        const response = await proc.executeSessionCommand(sessionId, { command: fullCmd, runAsync: true });
+        checkDeadline();
+        const { cmdId } = response;
+        let { exitCode } = response;
+        let failures = 0;
+        while (typeof exitCode !== "number") {
+          if (!cmdId) throw new Error("Daytona session returned no command ID");
+          await new Promise((resolve) => setTimeout(resolve, Math.min(pollIntervalMs, deadline - Date.now())));
+          checkDeadline();
+          try {
+            exitCode = (await proc.getSessionCommand(sessionId, cmdId)).exitCode;
+            failures = 0;
+          } catch (error) {
+            checkDeadline();
+            if (++failures > 5) throw error;
+          }
+          checkDeadline();
+        }
+        const logs = cmdId ? await proc.getSessionCommandLogs(sessionId, cmdId).catch(() => response) : response;
+        const stdout = logs.output || [logs.stdout, logs.stderr].filter(Boolean).join("\n");
+        completed = true;
+        return { exitCode, stdout };
+      } finally {
+        try {
+          await proc.deleteSession(sessionId);
+        } catch (error) {
+          if (completed) throw error;
+        }
+      }
     },
     remove: () => sandbox.delete(60, true),
   };
