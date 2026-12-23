@@ -11,12 +11,12 @@ npm run dev
 ```
 
 1. Open Song to Video.
-2. Keep the studio demo track, or upload MP3/WAV/M4A.
-3. Analyze beats and build the storyboard.
+2. Keep the studio demo track, or upload MP3/WAV/M4A. Songs under 3 MB upload inline. Larger files use studio storage; if that PUT fails, retry or use a smaller file.
+3. Analyze beats and build the storyboard. Suno now locks most public downloads, so paste a URL only when it still works; otherwise download the MP3/WAV and drop it in the uploader.
 4. Lock or regenerate keyframes before any GPU pass.
 5. Choose **Dry-run multi-GPU plan · $0**.
 
-`POST /api/song` with `{ "demo": true, "action": "plan" }` returns the same plan. Uploaded songs post `{ "analysis": { "durationSec", "bpm", "beats", "energy" } }`. Songs up to 3 MB also send the audio so the job can keep the original track. Larger songs upload through a presigned studio URL, and the server reads that object from the signed-in workspace or the anonymous intake namespace. `POST /api/song/:id` with `{ "action": "dry-run" }` finishes the $0 pass. Job records persist in Neon when `DATABASE_URL` is set, otherwise Upstash/KV, with an in-process fallback for local tests. Exports land in `STUDIO_BUCKET` when that bucket is configured.
+`POST /api/song` with `{ "demo": true, "action": "plan" }` returns the same plan. Uploaded songs post `{ "analysis": { "durationSec", "bpm", "beats", "energy" } }`. Songs up to 3 MB also send the audio so the job can assemble a dry-run preview. Larger songs upload through a presigned studio URL under the caller's signed-in workspace or an HttpOnly anonymous `hc_song` session. `POST /api/song` only reads an `audioName` / `audioKey` from that same session prefix. `GET`/`PATCH`/`POST /api/song/:id` and `?export=` return 404 unless the caller owns the job. `POST /api/song/:id` with `{ "action": "dry-run" }` finishes the $0 pass. Job records persist in Neon when `DATABASE_URL` is set, otherwise Upstash/KV, with an in-process fallback for local tests. Raw base64 audio is never written into those records. After dry-run or a finished, failed, or rejected live job, the temporary uploaded audio object is deleted. Abandoned intake keys expire after one hour and are swept on later song requests. If `STUDIO_BUCKET` is set, add an R2 lifecycle rule that expires the `song-audio:` prefix after one day as a second cleanup. Exports land in `STUDIO_BUCKET` when that bucket is configured.
 
 ## Live Daytona
 

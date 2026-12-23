@@ -1,7 +1,7 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { writeDemoWav } from "./song-audio";
-import { getSongObject, putSongObject } from "./song-media";
+import { deleteSongIntake, deleteSongObject, getSongObject, putSongObject } from "./song-media";
 import type { SongJob } from "./song-video";
 
 export function songDir(jobId: string): string {
@@ -66,4 +66,18 @@ export async function publishSongExports(
 export async function cleanupSongIntermediates(jobId: string): Promise<void> {
   const dir = songDir(jobId);
   await rm(path.join(dir, "shots.txt"), { force: true });
+}
+
+export async function releaseSongAudio(job: SongJob): Promise<void> {
+  const dir = songDir(job.id);
+  await rm(path.join(dir, "source.bin"), { force: true });
+  await rm(path.join(dir, "source.wav"), { force: true });
+  if (job.audioName) {
+    await deleteSongObject(job.id, job.audioName);
+    job.audioName = undefined;
+  }
+  if (job.ownerId && job.intakeName) {
+    await deleteSongIntake(job.ownerId, job.intakeName);
+    job.intakeName = undefined;
+  }
 }

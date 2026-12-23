@@ -61,18 +61,33 @@ function redisKey(id: string): string {
   return "studio:song:job:" + id;
 }
 
+function persistableSongJob(job: SongJob): SongJob {
+  const payload = { ...job } as SongJob & { audioBase64?: unknown; audio?: unknown };
+  delete payload.audioBase64;
+  delete payload.audio;
+  return payload;
+}
+
+export function publicSongJob(job: SongJob): Omit<SongJob, "ownerId" | "intakeName"> {
+  const rest = { ...job };
+  delete rest.ownerId;
+  delete rest.intakeName;
+  return rest;
+}
+
 export async function saveSongJob(job: SongJob): Promise<SongJob> {
-  store().cache.set(job.id, job);
-  store().durable.set(job.id, job);
+  const payload = persistableSongJob(job);
+  store().cache.set(job.id, payload);
+  store().durable.set(job.id, payload);
   const pool = await sql();
   if (pool) {
     await pool`INSERT INTO studio_song_jobs (id, payload, updated_at)
-      VALUES (${job.id}, ${JSON.stringify(job)}::text::jsonb, now())
+      VALUES (${payload.id}, ${JSON.stringify(payload)}::text::jsonb, now())
       ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = now()`;
   } else if (redisConfig()) {
-    await redis(["SET", redisKey(job.id), JSON.stringify(job), "EX", 86400]);
+    await redis(["SET", redisKey(payload.id), JSON.stringify(payload), "EX", 86400]);
   }
-  return job;
+  return payload;
 }
 
 export async function getSongJob(id: string): Promise<SongJob | null> {

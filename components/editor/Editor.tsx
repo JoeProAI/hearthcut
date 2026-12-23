@@ -44,6 +44,7 @@ import { useEditor } from "./use-editor";
 import { ShotPanel } from "./ShotPanel";
 import { ExportPanel } from "./ExportPanel";
 import { SongVideo } from "./SongVideo";
+import { shouldReplaceStudioHistory, studioHref, studioViewFromLocation, type StudioView } from "@/lib/studio-history";
 import "./studio.css";
 
 const tabs = [
@@ -59,6 +60,37 @@ export function Editor() {
   const [intro, setIntro] = useState(true);
   const [destination, setDestination] = useState<"editor"|"music"|"key"|"keyImage"|"image"|"video"|"ltx"|"export"|"song">("editor");
   const [watermark, setWatermark] = useState(false);
+  const [draft, setDraft] = useState({ text: "", revision: 0 });
+  const [panel, set] = useState(0),
+    [focus, wide] = useState(false),
+    [zoom, scale] = useState(1);
+  const side = useRef<HTMLElement>(null);
+  const monitor = useRef<HTMLDivElement>(null);
+  function writeStudioHistory(view: StudioView, mode: "push" | "replace" = "push") {
+    const next = studioHref(location.pathname, location.search, view === "song", location.hash);
+    const current = location.pathname + location.search + location.hash;
+    const state = { studioView: view };
+    const currentView = studioViewFromLocation(location.search, history.state);
+    if (shouldReplaceStudioHistory(mode, current, next, currentView, view)) history.replaceState(state, "", next);
+    else history.pushState(state, "", next);
+  }
+  function applyStudioView(view: StudioView) {
+    if (view === "home") {
+      setIntro(true);
+      setDestination("editor");
+      window.scrollTo(0, 0);
+      return;
+    }
+    setIntro(false);
+    if (view === "song") {
+      setDestination("song");
+      set(5);
+    } else {
+      setDestination((current) => (current === "song" ? "editor" : current));
+      set((current) => (current === 5 ? 0 : current));
+    }
+    window.scrollTo(0, 0);
+  }
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     if (params.get("music") === "1") {
@@ -69,22 +101,22 @@ export function Editor() {
       setIntro(false); setDestination("song"); set(5);
     }
     if (params.has("checkout") || params.get("editor") === "1") setIntro(false);
+    const initial = studioViewFromLocation(location.search, history.state);
+    writeStudioHistory(params.get("song") === "1" ? "song" : initial === "editor" ? "editor" : "home", "replace");
+    const onPop = () => applyStudioView(studioViewFromLocation(location.search, history.state));
+    window.addEventListener("popstate", onPop);
     fetch("/api/session", { cache: "no-store" }).then((r) => r.json()).then((info) => setWatermark(!!info.watermark)).catch(() => {});
+    return () => window.removeEventListener("popstate", onPop);
   }, []);
-  const [draft, setDraft] = useState({ text: "", revision: 0 });
   function enter(mode: typeof destination, text = "") {
     setDraft(prev => ({text, revision: prev.revision + 1}));
     setIntro(false);
     setDestination(mode);
     window.scrollTo(0,0);
+    writeStudioHistory(mode === "song" ? "song" : "editor");
     if (mode === "editor") { set(0); wide(false); }
     else open(mode === "song" ? 5 : mode === "music" ? 6 : mode === "export" ? 4 : 0);
   }
-  const [panel, set] = useState(0),
-    [focus, wide] = useState(false),
-    [zoom, scale] = useState(1);
-  const side = useRef<HTMLElement>(null);
-  const monitor = useRef<HTMLDivElement>(null);
   function open(i: number) {
     set(i);
     wide(false);
@@ -107,6 +139,7 @@ export function Editor() {
     if (next) api.setSelectedId(next.id);
   };
   const duration = formatTimecode(api.programDuration).slice(3);
+  const songMode = !intro && (destination === "song" || panel === 5);
   return (
     <>
     {intro && <StartHere api={api} enter={enter}/>}
@@ -126,6 +159,7 @@ export function Editor() {
             if (api.playing) api.togglePlay();
             setDraft(prev => ({ ...prev, text: "" }));
             setIntro(true);
+            writeStudioHistory("home");
             window.scrollTo(0,0);
           }}><ArrowLeft size={14}/><span> Studio home</span></button>
         </div>
@@ -139,30 +173,31 @@ export function Editor() {
             <Upload />
             <span>Import</span>
           </button>
-          <button className="primary" aria-label="Export" onClick={() => open(4)}>
-            <Download />
-            Export
-          </button>
+          {destination !== "song" && panel !== 5 && (
+            <button className="primary" aria-label="Export" onClick={() => open(4)}>
+              <Download />
+              Export
+            </button>
+          )}
         </div>
       </header>
-      {destination === "song" || panel === 5 ? (
-        <main className="cutroom songcut">
+      <main className="cutroom songcut" hidden={!songMode}>
         <nav className="toolrail" aria-label="Editor panels">
           {tabs.map(([name, Icon], i) => (
-            <button key={name} aria-pressed={i === 5} onClick={() => { setDestination(i === 5 ? "song" : "editor"); open(i); }}>
+            <button key={name} aria-pressed={i === 5} onClick={() => { setDestination(i === 5 ? "song" : "editor"); writeStudioHistory(i === 5 ? "song" : "editor"); open(i); }}>
               <Icon />
               {name}
             </button>
           ))}
         </nav>
-        <SongVideo watermark={watermark} />
-        </main>
-      ) : (
+        <SongVideo watermark={watermark} active={songMode} />
+      </main>
+      {!songMode && (
       <>
       <main className="cutroom">
         <nav className="toolrail" aria-label="Editor panels">
           {tabs.map(([name, Icon], i) => (
-            <button key={name} aria-pressed={!focus && i === panel} onClick={() => { if (i === 5) setDestination("song"); open(i); }}>
+            <button key={name} aria-pressed={!focus && i === panel} onClick={() => { if (i === 5) { setDestination("song"); writeStudioHistory("song"); } else { writeStudioHistory("editor"); } open(i); }}>
               <Icon />
               {name}
             </button>

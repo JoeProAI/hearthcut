@@ -12,6 +12,9 @@ import {
   type SongAnalysis,
 } from "./song-decode";
 import { MAX_AUDIO_BYTES, type BeatGrid } from "./song-video";
+import { SUNO_LOCKED_MESSAGE } from "./song-upload";
+
+export { SUNO_LOCKED_MESSAGE };
 
 const SUNO_HOSTS = new Set([
   "suno.com",
@@ -57,7 +60,7 @@ async function downloadAllowlisted(start: URL): Promise<{ bytes: Uint8Array; url
       current = resolved;
       continue;
     }
-    if (!response.ok) throw new Error("Could not download that Suno track.");
+    if (!response.ok) throw new Error(SUNO_LOCKED_MESSAGE);
     const length = Number(response.headers.get("content-length") || 0);
     if (length > MAX_AUDIO_BYTES) throw new Error("Suno audio is larger than 25 MB.");
     const bytes = new Uint8Array(await response.arrayBuffer());
@@ -92,12 +95,15 @@ export async function fetchSunoAudio(value: string): Promise<{ bytes: Uint8Array
           if (looksLikeAudio(audio.bytes)) return { bytes: audio.bytes, label: audio.url.hostname };
         }
       }
-      lastError = new Error("That Suno page did not include a downloadable audio file.");
+      lastError = new Error(SUNO_LOCKED_MESSAGE);
     } catch (error) {
-      lastError = error instanceof Error ? error : new Error("Could not download that Suno track.");
+      lastError = error instanceof Error ? error : new Error(SUNO_LOCKED_MESSAGE);
     }
   }
-  throw lastError ?? new Error("Could not download that Suno track.");
+  if (lastError && /larger than 25 MB|empty audio|Too many Suno|redirected/i.test(lastError.message)) {
+    throw lastError;
+  }
+  throw new Error(SUNO_LOCKED_MESSAGE);
 }
 
 export async function decodeAudio(bytes: Uint8Array): Promise<{ samples: Float32Array; sampleRate: number; durationSec: number }> {
