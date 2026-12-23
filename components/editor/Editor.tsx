@@ -30,6 +30,7 @@ import {
   FilePlus2,
   Volume2,
   VolumeX,
+  Disc3,
 } from "lucide-react";
 import { CreditsDrawer } from "./CreditsDrawer";
 import { Inspector } from "./Inspector";
@@ -42,6 +43,7 @@ import { Timeline } from "./Timeline";
 import { useEditor } from "./use-editor";
 import { ShotPanel } from "./ShotPanel";
 import { ExportPanel } from "./ExportPanel";
+import { SongVideo } from "./SongVideo";
 import "./studio.css";
 
 const tabs = [
@@ -50,18 +52,24 @@ const tabs = [
   ["Adjust", SlidersHorizontal],
   ["Pipeline", PanelsTopLeft],
   ["Export", Download],
+  ["Song", Disc3],
 ] as const;
 export function Editor() {
   const api = useEditor();
   const [intro, setIntro] = useState(true);
-  const [destination, setDestination] = useState<"editor"|"music"|"key"|"keyImage"|"image"|"video"|"ltx"|"export">("editor");
+  const [destination, setDestination] = useState<"editor"|"music"|"key"|"keyImage"|"image"|"video"|"ltx"|"export"|"song">("editor");
+  const [watermark, setWatermark] = useState(false);
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     if (params.get("music") === "1") {
-      setIntro(false); setDestination("music"); set(5);
+      setIntro(false); setDestination("music"); set(6);
       requestAnimationFrame(()=>side.current?.scrollIntoView({block:"start"}));
     }
+    if (params.get("song") === "1") {
+      setIntro(false); setDestination("song"); set(5);
+    }
     if (params.has("checkout") || params.get("editor") === "1") setIntro(false);
+    fetch("/api/session", { cache: "no-store" }).then((r) => r.json()).then((info) => setWatermark(!!info.watermark)).catch(() => {});
   }, []);
   const [draft, setDraft] = useState({ text: "", revision: 0 });
   function enter(mode: typeof destination, text = "") {
@@ -70,7 +78,7 @@ export function Editor() {
     setDestination(mode);
     window.scrollTo(0,0);
     if (mode === "editor") { set(0); wide(false); }
-    else open(mode === "music" ? 5 : mode === "export" ? 4 : 0);
+    else open(mode === "song" ? 5 : mode === "music" ? 6 : mode === "export" ? 4 : 0);
   }
   const [panel, set] = useState(0),
     [focus, wide] = useState(false),
@@ -137,10 +145,24 @@ export function Editor() {
           </button>
         </div>
       </header>
+      {destination === "song" || panel === 5 ? (
+        <main className="cutroom songcut">
+        <nav className="toolrail" aria-label="Editor panels">
+          {tabs.map(([name, Icon], i) => (
+            <button key={name} aria-pressed={i === 5} onClick={() => { setDestination(i === 5 ? "song" : "editor"); open(i); }}>
+              <Icon />
+              {name}
+            </button>
+          ))}
+        </nav>
+        <SongVideo watermark={watermark} />
+        </main>
+      ) : (
+      <>
       <main className="cutroom">
         <nav className="toolrail" aria-label="Editor panels">
           {tabs.map(([name, Icon], i) => (
-            <button key={name} aria-pressed={!focus && i === panel} onClick={() => open(i)}>
+            <button key={name} aria-pressed={!focus && i === panel} onClick={() => { if (i === 5) setDestination("song"); open(i); }}>
               <Icon />
               {name}
             </button>
@@ -258,16 +280,16 @@ export function Editor() {
                 </button>
               </>
             )}
-            <Inspector api={api} adjust={panel === 2} music={()=>open(5)} />
+            <Inspector api={api} adjust={panel === 2} music={()=>open(6)} />
           </div>
           <div className="pane" hidden={panel !== 4}>
             <h2>Export</h2>
             <ExportPanel key={destination} api={api} videoFirst />
           </div>
-          {panel===5 && <div className="pane"><Music key={api.selectedId} api={api} done={()=>open(2)}/></div>}
+          {panel===6 && <div className="pane"><Music key={api.selectedId} api={api} done={()=>open(2)}/></div>}
         </aside>
       </main>
-      <section className="strip" aria-label="Magnetic timeline">
+      {panel !== 5 && <section className="strip" aria-label="Magnetic timeline">
         <div className="stripbar">
           <h2>Timeline</h2>
           <span className="num">{clips.length} shots</span>
@@ -310,11 +332,13 @@ export function Editor() {
         </div>
         <Timeline api={api} zoom={zoom} edit={()=>open(2)} />
         <div className="foot">
-          <button className="makeMusic" onClick={()=>open(5)}><AudioLines size={15}/> Make music</button>
+          <button className="makeMusic" onClick={()=>open(6)}><AudioLines size={15}/> Make music</button>
           <span role="status">{api.status}</span>
           <span>Select a clip to edit · Drag the edges to trim</span>
         </div>
-      </section>
+      </section>}
+      </>
+      )}
       <CreditsDrawer api={api} />
       <div ref={api.sinkRef} className="media-sink" />
     </div>

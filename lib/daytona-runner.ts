@@ -123,6 +123,9 @@ export async function runSpotJob(opts: {
   jobJson: string;
   client: RunnerClient;
   onCreated?: (id: string) => void;
+  workerFile?: string;
+  command?: string;
+  extraFiles?: { remotePath: string; bytes: Uint8Array }[];
   // Only transfer ownership after a successful execution and cleanup.
   handoff?: (box:RunnerSandbox)=>Promise<boolean>;
 }): Promise<RunResult> {
@@ -155,10 +158,14 @@ export async function runSpotJob(opts: {
       throw new LaunchRejectedError("SPEC", `Auto-stop stayed at ${String(observed)} minutes. Sandbox deleted.`);
     }
     await sandbox.prepare();
-    await sandbox.upload("hearthcut/comfy_ffmpeg_worker.py", new TextEncoder().encode(opts.workerSource));
+    const workerFile = opts.workerFile || "comfy_ffmpeg_worker.py";
+    await sandbox.upload(`hearthcut/${workerFile}`, new TextEncoder().encode(opts.workerSource));
     await sandbox.upload("hearthcut/job.json", new TextEncoder().encode(opts.jobJson));
+    for (const file of opts.extraFiles ?? []) {
+      await sandbox.upload(file.remotePath, file.bytes);
+    }
     const timeout = Math.max(60, Math.min(14 * 60, Math.ceil(opts.runtimeSec + 120)));
-    const exec = await sandbox.exec("python3 comfy_ffmpeg_worker.py job.json", "hearthcut", timeout);
+    const exec = await sandbox.exec(opts.command || `python3 ${workerFile} job.json`, "hearthcut", timeout);
     let workerResult: unknown = null;
     try {
       const raw = await sandbox.download("hearthcut/output/result.json");

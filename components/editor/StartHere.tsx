@@ -16,6 +16,7 @@ import {
   Repeat2,
   Captions,
   Smartphone,
+  Disc3,
   Image as Photo,
   Upload,
   WandSparkles,
@@ -36,7 +37,7 @@ export function StartHere({
   enter,
 }: {
   api: EditorController;
-  enter: (mode: "editor" | "music" | "key" | "keyImage" | "image" | "video" | "ltx" | "export", prompt?: string) => void;
+  enter: (mode: "editor" | "music" | "key" | "keyImage" | "image" | "video" | "ltx" | "export" | "song", prompt?: string) => void;
 }) {
   const [scene, setScene] = useState("At water level, glide inside a curling turquoise wave. Sunset pours through the lip like amber glass. The camera slips out into open ocean as spray hits the lens. One continuous shot, natural surf, no music.");
   const [generator, reveal] = useState(false);
@@ -353,6 +354,7 @@ export function StartHere({
                     ["Add captions", 4, Captions, "Highlight words"],
                     ["Make a cover", 5, Photo, "Save a PNG"],
                     ["Make music", 6, AudioLines, "Score a clip"],
+                    ["Song to Video", 7, Disc3, "Cut a track to picture"],
                   ] as const
                 ).map(([label, i, Icon, hint]) => (
                   <button
@@ -360,6 +362,7 @@ export function StartHere({
                     className={"asset-tool tool-" + i}
                     onClick={() => {
                       if (i === 6) return enter("music");
+                      if (i === 7) return enter("song");
                       prefer(i);
                       picker.current?.click();
                     }}

@@ -3,6 +3,7 @@ import { canTestPlan } from "@/lib/plan-payments";
 import { generationAvailability } from "@/lib/generation";
 import { hostedReady } from "@/lib/studio-access";
 import { shotAvailability } from "@/lib/shot-config";
+import { songVideoAvailability } from "@/lib/song-video";
 import { ipKey, watermarkEnabled } from "@/lib/crew";
 import { allowBurst } from "@/lib/limits";
 import { auth, verifyShortSession, firebaseConfig, firebaseWorkspace, workspaceIdFrom } from "@/lib/workspace";
@@ -25,6 +26,7 @@ export async function GET(r: Request) {
       refill: false,
       sandboxPlans: (["boost", "creator", "pro"] as const).every(canTestPlan),
       watermark: watermarkEnabled(),
+      songVideo: songVideoAvailability(),
       firebase,
       google: process.env.ENABLE_FIREBASE_GOOGLE === "true",
       enabled: !!firebase,
