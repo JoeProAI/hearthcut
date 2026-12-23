@@ -246,6 +246,36 @@
 .songbay [role="alert"] {
   color: #ff5978;
 }
+.sunohint {
+  font-weight: 500;
+  line-height: 1.4;
+  color: #c5cee8;
+}
+.songcard input {
+  min-width: 0;
+  width: 100%;
+}
+.songwarn {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid #c9a227;
+  border-radius: 10px;
+  background: #2a220c;
+  color: #f4d596;
+}
+.songwarn strong {
+  display: block;
+  margin-bottom: 6px;
+  font: 700 13px var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.songwarn p {
+  margin: 0 0 6px;
+}
+.songwarn p:last-child {
+  margin-bottom: 0;
+}
 @media (max-width: 900px) {
   .songintake,
   .songstats,
@@ -254,5 +284,37 @@
   }
   .songhead {
     display: grid;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .songhead h1 {
+    font-size: 28px;
+    margin: 4px 0 6px;
+  }
+  .songhead p {
+    margin: 0;
+  }
+  .songmeta {
+    gap: 4px;
+  }
+  .studio.bay:has(.songbay) {
+    height: 100dvh;
+    min-height: 100dvh;
+    max-height: 100dvh;
+    overflow: hidden;
+    padding-bottom: calc(72px + env(safe-area-inset-bottom));
+  }
+  .studio.bay:has(.songbay) .songbay {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    padding: 12px 14px 28px;
+  }
+  .songcard {
+    padding: 14px;
+    gap: 10px;
+  }
+  .songintake {
+    padding-bottom: 28px;
   }
 }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { allowBurst } from "@/lib/limits";
-import { fetchSunoAudio } from "@/lib/song-audio";
+import { fetchSunoAudio, SUNO_LOCKED_MESSAGE } from "@/lib/song-audio";
 import { looksLikeAudio } from "@/lib/song-decode";
 import { putSongObject, songObjectUrl } from "@/lib/song-media";
 
@@ -19,7 +19,7 @@ export async function POST(request: Request) {
   try {
     const fetched = await fetchSunoAudio(body.sunoUrl.trim());
     if (!looksLikeAudio(fetched.bytes)) {
-      return NextResponse.json({ error: "That Suno URL did not return audio." }, { status: 422 });
+      return NextResponse.json({ error: SUNO_LOCKED_MESSAGE }, { status: 422 });
     }
     const jobId = crypto.randomUUID();
     const name = crypto.randomUUID() + ".mp3";
@@ -38,6 +38,7 @@ export async function POST(request: Request) {
       label: fetched.label,
     });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : "Suno import failed." }, { status: 400 });
+    const message = error instanceof Error ? error.message : SUNO_LOCKED_MESSAGE;
+    return NextResponse.json({ error: message }, { status: 400 });
   }
 }

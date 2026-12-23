@@ -11,8 +11,8 @@ npm run dev
 ```
 
 1. Open Song to Video.
-2. Keep the studio demo track, or upload MP3/WAV/M4A.
-3. Analyze beats and build the storyboard.
+2. Keep the studio demo track, or upload MP3/WAV/M4A. Songs under 3 MB upload inline. Larger files use studio storage; if that PUT fails, retry or use a smaller file.
+3. Analyze beats and build the storyboard. Suno now locks most public downloads, so paste a URL only when it still works; otherwise download the MP3/WAV and drop it in the uploader.
 4. Lock or regenerate keyframes before any GPU pass.
 5. Choose **Dry-run multi-GPU plan · $0**.
 

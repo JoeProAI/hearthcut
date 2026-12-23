@@ -5,7 +5,8 @@ import { Lock, RefreshCw, Unlock, Upload } from "lucide-react";
 import { detectBeats } from "@/lib/beats";
 import { energyCurve, estimateBpm } from "@/lib/beat-grid";
 import type { SongAnalysis } from "@/lib/song-decode";
-import type { SongJob, SongPipeline, SongShot } from "@/lib/song-video";
+import { INLINE_AUDIO_LIMIT, SUNO_LOCKED_MESSAGE, storeSongAudio } from "@/lib/song-upload";
+import type { SongJob, SongPipeline, SongShot, SongWorkerStatus } from "@/lib/song-video";
 import "./song.css";
 
 type Phase = "intake" | "board" | "render";
@@ -71,20 +72,6 @@ export function SongVideo({ watermark }: { watermark: boolean }) {
     }
   }
 
-  async function storeAudio(blob: Blob, filename: string) {
-    const ext = filename.toLowerCase().endsWith(".wav") ? "wav" : filename.toLowerCase().endsWith(".m4a") ? "m4a" : "mp3";
-    const slot = await fetch("/api/song/upload", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ext, size: blob.size }),
-    });
-    const body = await slot.json().catch(() => ({}));
-    if (!slot.ok || body.mode !== "r2" || typeof body.url !== "string") return null;
-    const put = await fetch(body.url, { method: "PUT", headers: { "If-None-Match": "*", "Content-Type": blob.type || "application/octet-stream" }, body: blob });
-    if (!put.ok) return null;
-    return { audioName: body.name as string, audioWorkspace: body.workspace as string };
-  }
-
   async function plan(nextDemo = demo) {
     setError("");
     setBusy("Reading the song and locking the beat grid…");
@@ -114,7 +101,7 @@ export function SongVideo({ watermark }: { watermark: boolean }) {
         let stored: { audioName: string; audioWorkspace?: string; audioJobId?: string } | null = null;
         if (file) {
           blob = file;
-          stored = await storeAudio(file, file.name);
+          stored = await storeSongAudio(file, file.name);
         } else {
           source = "suno";
           const imported = await fetch("/api/song/suno", {
@@ -123,7 +110,7 @@ export function SongVideo({ watermark }: { watermark: boolean }) {
             body: JSON.stringify({ sunoUrl: sunoUrl.trim() }),
           });
           const payload = await imported.json().catch(() => ({}));
-          if (!imported.ok) throw new Error(payload.error || "Could not import that Suno track.");
+          if (!imported.ok) throw new Error(payload.error || SUNO_LOCKED_MESSAGE);
           label = payload.label || "suno";
           if (typeof payload.read === "string") {
             blob = await (await fetch(payload.read)).blob();
@@ -140,7 +127,7 @@ export function SongVideo({ watermark }: { watermark: boolean }) {
         setPreviewUrl(URL.createObjectURL(blob));
         let audioBase64: string | undefined;
         if (!stored) {
-          if (blob.size > 3 * 1024 * 1024) {
+          if (blob.size > INLINE_AUDIO_LIMIT) {
             throw new Error("Songs over 3 MB need studio storage before they can be planned.");
           }
           const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -255,8 +242,11 @@ export function SongVideo({ watermark }: { watermark: boolean }) {
                   setSunoUrl(event.target.value);
                   setDemo(false);
                 }}
-                placeholder="https://suno.com/song/… or a Suno CDN audio URL"
+                placeholder="Suno song or audio URL"
               />
+              <small className="sunohint">
+                Suno now locks direct audio downloads on most tracks. If a URL fails, download the MP3/WAV from Suno and drop it into the uploader above.
+              </small>
             </label>
             <label>
               Visual style / story
@@ -323,6 +313,15 @@ export function SongVideo({ watermark }: { watermark: boolean }) {
             <div><small>Cap</small><strong>${job.creditCapUsd.toFixed(2)}</strong></div>
           </div>
 
+          {job.estimate.blockers.length > 0 && (
+            <div className="songwarn" role="status">
+              <strong>Plan warnings</strong>
+              {job.estimate.blockers.map((blocker) => (
+                <p key={blocker.code}>{blocker.message}</p>
+              ))}
+            </div>
+          )}
+
           <div className="beatgrid" aria-label="Beat grid">
             {job.grid.sections.map((section) => (
               <div key={section.kind} className={`section ${section.kind}`} style={{ flex: Math.max(0.4, section.end - section.start) }}>
@@ -348,7 +347,7 @@ export function SongVideo({ watermark }: { watermark: boolean }) {
               {(job.workers.length ? job.workers : Array.from({ length: parallelism }, (_, index) => ({ id: `plan-${index}`, index, shotIds: [], status: "queued" as const, takesDone: 0, takesTotal: 0 }))).map((worker) => (
                 <article key={worker.id}>
                   <strong>GPU {worker.index + 1}</strong>
-                  <span>{worker.status}</span>
+                  <span>{workerStatusLabel(worker.status)}</span>
                   <small>{worker.shotIds.length} shots · {worker.takesDone}/{worker.takesTotal || worker.shotIds.length * 3} takes</small>
                 </article>
               ))}
@@ -366,7 +365,7 @@ export function SongVideo({ watermark }: { watermark: boolean }) {
           </div>
 
           {job.exports.length > 0 && (
-            <div className="exports">
+            <div className="exports" id="song-export">
               {job.exports.map((item) => (
                 <figure key={item.aspect}>
                   <video src={item.url} controls playsInline />
@@ -377,7 +376,7 @@ export function SongVideo({ watermark }: { watermark: boolean }) {
           )}
 
           {job.preview?.mode === "storyboard" && (
-            <div className="songpreview">
+            <div className="songpreview" id="song-preview">
               <h2>Storyboard preview</h2>
               {job.grid.shots[previewShot]?.keyframe ? <img src={job.grid.shots[previewShot].keyframe} alt="" /> : null}
               <p>
@@ -407,6 +406,10 @@ export function SongVideo({ watermark }: { watermark: boolean }) {
       {error && <p role="alert">{error}</p>}
     </div>
   );
+}
+
+function workerStatusLabel(status: SongWorkerStatus["status"]) {
+  return status === "deleted" ? "cleaned up" : status;
 }
 
 function ShotCard({
