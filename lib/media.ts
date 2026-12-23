@@ -1,4 +1,4 @@
-import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
+import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { createHash } from "node:crypto";
 export const hash = (id: string) => createHash("sha256").update(id).digest("hex");
@@ -49,6 +49,9 @@ export function storage(id: string) {
       const bytes = await response.Body?.transformToByteArray();
       if (!bytes?.byteLength) throw Error("Empty media object");
       return Buffer.from(bytes);
+    },
+    async delete(name: string) {
+      await client.send(new DeleteObjectCommand(object(name)));
     },
   };
 }

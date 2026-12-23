@@ -1,16 +1,15 @@
 import { NextResponse } from "next/server";
 import { watermarkEnabled } from "@/lib/crew";
 import { allowBurst } from "@/lib/limits";
-import { storage } from "@/lib/media";
-import { workspaceIdFrom } from "@/lib/workspace";
 import { analyzeDemoSong, analyzeSongBytes, planFromAnalysis, readUpload } from "@/lib/song-audio";
 import { analysisFromSamples, decodeWav, isSongAnalysis } from "@/lib/song-decode";
 import { retainSongAudio } from "@/lib/song-files";
 import { finishDryRun, launchLive } from "@/lib/song-handlers";
 import { applyMockKeyframes, buildCastSheet, consistencyGate } from "@/lib/song-keyframes";
-import { getSongObject } from "@/lib/song-media";
+import { ownsSongIntakeJob, readSongIntake, sweepExpiredSongAudio } from "@/lib/song-media";
 import { planSongWorkers } from "@/lib/song-orchestrator";
-import { saveSongJob } from "@/lib/song-store";
+import { attachSongCookie, songOwnerFrom, type SongOwner } from "@/lib/song-session";
+import { publicSongJob, saveSongJob } from "@/lib/song-store";
 import {
   clampParallelism,
   estimateSongJob,
@@ -26,22 +25,10 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export const maxDuration = 800;
 
-const fail = (error: string, status = 400) => NextResponse.json({ error }, { status });
 const MEDIA_NAME = /^[a-f0-9-]{36}\.(mp3|wav|m4a)$/;
 
-async function readIntakeAudio(request: Request, name: string): Promise<Uint8Array | null> {
-  if (!MEDIA_NAME.test(name) || !process.env.STUDIO_BUCKET) return null;
-  const owners = ["song-intake"];
-  const workspace = await workspaceIdFrom(request);
-  if ("id" in workspace) owners.unshift(workspace.id);
-  for (const owner of owners) {
-    try {
-      return new Uint8Array(await storage(owner).read(name));
-    } catch {
-      /* Try the anonymous intake namespace after the signed-in workspace. */
-    }
-  }
-  return null;
+function fail(error: string, status = 400, owner?: SongOwner | null) {
+  return attachSongCookie(NextResponse.json({ error }, { status }), owner);
 }
 
 function burstKey(request: Request) {
@@ -53,21 +40,23 @@ export function GET() {
 }
 
 export async function POST(request: Request) {
+  const owner = await songOwnerFrom(request, true);
+  await sweepExpiredSongAudio();
   const contentType = request.headers.get("content-type") || "";
   const length = Number(request.headers.get("content-length") || 0);
   if (length > 4.5 * 1024 * 1024) {
-    return fail("This request is over the 4.5 MB upload limit. Decode the song in the browser or upload it to studio storage.", 413);
+    return fail("This request is over the 4.5 MB upload limit. Decode the song in the browser or upload it to studio storage.", 413, owner);
   }
   if (!(await allowBurst("render", "song-plan:" + burstKey(request), 8))) {
-    return fail("Wait a minute before analyzing another song.", 429);
+    return fail("Wait a minute before analyzing another song.", 429, owner);
   }
   try {
     if (contentType.startsWith("multipart/form-data")) {
       const form = await request.formData();
       const file = form.get("audio");
-      if (!(file instanceof Blob)) return fail("Attach an MP3, WAV or M4A file.");
+      if (!(file instanceof Blob)) return fail("Attach an MP3, WAV or M4A file.", 400, owner);
       const bytes = await readUpload(file);
-      return planFromBytes(request, bytes, {
+      return planFromBytes(request, owner!, bytes, {
         mode: String(form.get("action") || form.get("mode") || "plan"),
         pipeline: String(form.get("pipeline") || "fast"),
         parallelism: form.get("parallelism"),
@@ -79,14 +68,14 @@ export async function POST(request: Request) {
       });
     }
     const body = await request.json().catch(() => null);
-    if (!body || typeof body !== "object") return fail("Song body must be JSON.");
+    if (!body || typeof body !== "object") return fail("Song body must be JSON.", 400, owner);
     const record = body as Record<string, unknown>;
     if (record.demo === true || record.source === "demo") {
       const grid = analyzeDemoSong({
         style: typeof record.style === "string" ? record.style : "",
         hybrid: record.pipeline === "hybrid",
       });
-      return finishPlan(request, grid, record, { kind: "demo", label: "Studio demo click track" }, null);
+      return finishPlan(request, owner!, grid, record, { kind: "demo", label: "Studio demo click track" }, null);
     }
     if (isSongAnalysis(record.analysis)) {
       const grid = planFromAnalysis(record.analysis, {
@@ -94,30 +83,41 @@ export async function POST(request: Request) {
         hybrid: record.pipeline === "hybrid",
       });
       let audioBytes: Uint8Array | null = null;
-      if (typeof record.audioName === "string" && typeof record.audioJobId === "string") {
-        const stored = await getSongObject(record.audioJobId, record.audioName);
-        if (stored) audioBytes = new Uint8Array(stored);
-      } else if (typeof record.audioName === "string") {
-        audioBytes = await readIntakeAudio(request, record.audioName);
+      let intakeName: string | undefined;
+      const audioKey =
+        typeof record.audioName === "string" ? record.audioName : typeof record.audioKey === "string" ? record.audioKey : undefined;
+      if (audioKey) {
+        if (!MEDIA_NAME.test(audioKey)) return fail("That audio upload does not belong to this session.", 403, owner);
+        if (typeof record.audioJobId === "string" && !(await ownsSongIntakeJob(owner!.id, record.audioJobId, audioKey))) {
+          return fail("That audio upload does not belong to this session.", 403, owner);
+        }
+        const stored = await readSongIntake(owner!.id, audioKey);
+        if (!stored) return fail("That audio upload does not belong to this session.", 403, owner);
+        audioBytes = new Uint8Array(stored);
+        intakeName = audioKey;
+      } else if (typeof record.audioJobId === "string") {
+        return fail("That audio upload does not belong to this session.", 403, owner);
       }
       if (!audioBytes && typeof record.audioBase64 === "string") {
         const inline = Uint8Array.from(Buffer.from(record.audioBase64, "base64"));
-        if (inline.byteLength > 3 * 1024 * 1024) return fail("Decode large songs in the browser and upload them to studio storage.", 413);
+        if (inline.byteLength > 3 * 1024 * 1024) return fail("Decode large songs in the browser and upload them to studio storage.", 413, owner);
         if (inline.byteLength >= 64) audioBytes = inline;
       }
       const sourceKind = record.source === "suno" ? "suno" : "upload";
       return finishPlan(
         request,
+        owner!,
         grid,
         record,
         { kind: sourceKind, label: typeof record.label === "string" ? record.label : sourceKind },
         audioBytes,
-        typeof record.audioName === "string" ? record.audioName : undefined,
+        audioKey,
+        intakeName,
       );
     }
     if (typeof record.audioBase64 === "string") {
       const bytes = Uint8Array.from(Buffer.from(record.audioBase64, "base64"));
-      if (bytes.byteLength > 4 * 1024 * 1024) return fail("Decode large songs in the browser before planning.", 413);
+      if (bytes.byteLength > 4 * 1024 * 1024) return fail("Decode large songs in the browser before planning.", 413, owner);
       const grid = String.fromCharCode(bytes[0] ?? 0, bytes[1] ?? 0, bytes[2] ?? 0, bytes[3] ?? 0) === "RIFF"
         ? planFromAnalysis(analysisFromSamples(decodeWav(bytes).samples, decodeWav(bytes).sampleRate), {
             style: typeof record.style === "string" ? record.style : "",
@@ -127,19 +127,20 @@ export async function POST(request: Request) {
             style: typeof record.style === "string" ? record.style : "",
             hybrid: record.pipeline === "hybrid",
           });
-      return finishPlan(request, grid, record, { kind: "upload", label: "upload" }, bytes);
+      return finishPlan(request, owner!, grid, record, { kind: "upload", label: "upload" }, bytes);
     }
     if (typeof record.sunoUrl === "string" && record.sunoUrl.trim()) {
-      return fail("Import the Suno track first, then decode it in the browser.", 400);
+      return fail("Import the Suno track first, then decode it in the browser.", 400, owner);
     }
-    return fail("Upload audio, paste a Suno URL, or start the demo track.");
+    return fail("Upload audio, paste a Suno URL, or start the demo track.", 400, owner);
   } catch (error) {
-    return fail(error instanceof Error ? error.message : "Song analysis failed.", 400);
+    return fail(error instanceof Error ? error.message : "Song analysis failed.", 400, owner);
   }
 }
 
 async function planFromBytes(
   request: Request,
+  owner: SongOwner,
   bytes: Uint8Array,
   input: {
     mode: string;
@@ -155,6 +156,7 @@ async function planFromBytes(
   const grid = await analyzeSongBytes(bytes, { style: input.style, hybrid: input.pipeline === "hybrid", label: input.source.label });
   return finishPlan(
     request,
+    owner,
     grid,
     {
       mode: input.mode,
@@ -172,11 +174,13 @@ async function planFromBytes(
 
 async function finishPlan(
   request: Request,
+  owner: SongOwner,
   grid: SongJob["grid"],
   record: Record<string, unknown>,
   source: SongJob["source"],
   audioBytes: Uint8Array | null,
   audioName?: string,
+  intakeName?: string,
 ) {
   const pipeline: SongPipeline = isPipeline(record.pipeline) ? record.pipeline : "fast";
   const parallelism = clampParallelism(record.parallelism);
@@ -201,6 +205,8 @@ async function finishPlan(
     characterNote,
     source,
     audioName,
+    intakeName,
+    ownerId: owner.id,
     grid: planned,
     estimate,
     workers: [],
@@ -218,7 +224,7 @@ async function finishPlan(
   const cast = buildCastSheet(style, characterNote);
   job.grid = applyMockKeyframes(job.grid, cast);
   const gate = consistencyGate(job.grid);
-  if (!gate.ok) return fail(`Keyframe QC failed for ${gate.failed.join(", ")}.`, 422);
+  if (!gate.ok) return fail(`Keyframe QC failed for ${gate.failed.join(", ")}.`, 422, owner);
   job.status = "keyframes";
   job.workers = planSongWorkers(job);
   if (audioBytes) {
@@ -234,12 +240,12 @@ async function finishPlan(
   const action = record.action === "live" || record.action === "dry-run" ? record.action : "plan";
   if (action === "plan") {
     await saveSongJob(job);
-    return NextResponse.json(job);
+    return attachSongCookie(NextResponse.json(publicSongJob(job)), owner);
   }
 
   if (action === "live" || mode === "live") {
-    return launchLive(request, job);
+    return attachSongCookie(await launchLive(request, job), owner);
   }
 
-  return finishDryRun(job, pipeline, parallelism, creditCapUsd);
+  return attachSongCookie(await finishDryRun(job, pipeline, parallelism, creditCapUsd), owner);
 }

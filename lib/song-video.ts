@@ -107,7 +107,9 @@ export interface SongJob {
   characterNote: string;
   source: { kind: "demo" | "upload" | "suno"; label: string };
   audioName?: string;
+  intakeName?: string;
   preview?: { mode: "storyboard"; audioUrl?: string };
+  ownerId?: string;
   workspaceId?: string;
   credits?: number;
   grid: BeatGrid;

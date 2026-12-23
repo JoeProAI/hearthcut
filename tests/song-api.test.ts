@@ -5,9 +5,30 @@ import { GET as songGet, PATCH as songPatch, POST as songRender } from "../app/a
 import { POST as songUpload } from "../app/api/song/upload/route";
 import { analysisFromSamples, decodeWav } from "../lib/song-decode";
 import { wavBytes } from "../lib/song-audio";
-import { forgetSongJobCache } from "../lib/song-store";
+import { forgetSongJobCache, getSongJob } from "../lib/song-store";
 import { allowBurst } from "../lib/limits";
-import { putSongObject } from "../lib/song-media";
+import {
+  getSongObject,
+  putSongIntake,
+  readSongIntake,
+  SONG_AUDIO_TTL_MS,
+  sweepExpiredSongAudio,
+} from "../lib/song-media";
+import { songOwnerFrom } from "../lib/song-session";
+
+function songSession() {
+  let cookie = "";
+  return {
+    headers(extra: Record<string, string> = {}) {
+      return cookie ? { ...extra, cookie } : extra;
+    },
+    absorb(response: Response) {
+      const raw = response.headers.get("set-cookie");
+      if (raw) cookie = raw.split(",")[0]!.split(";")[0]!;
+      return response;
+    },
+  };
+}
 
 test("song status keeps live Daytona closed by default", async () => {
   delete process.env.ENABLE_SONG_VIDEO;
@@ -18,12 +39,15 @@ test("song status keeps live Daytona closed by default", async () => {
 });
 
 test("demo plan returns a beat grid and keyframes without launching GPUs", async () => {
-  const response = await songPost(
-    new Request("http://localhost/api/song", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ demo: true, action: "plan", pipeline: "fast", parallelism: 4, creditCapUsd: 6 }),
-    }),
+  const session = songSession();
+  const response = session.absorb(
+    await songPost(
+      new Request("http://localhost/api/song", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ demo: true, action: "plan", pipeline: "fast", parallelism: 4, creditCapUsd: 6 }),
+      }),
+    ),
   );
   assert.equal(response.status, 200);
   const job = await response.json();
@@ -32,11 +56,12 @@ test("demo plan returns a beat grid and keyframes without launching GPUs", async
   assert.ok(job.grid.shots.length > 3);
   assert.ok(job.grid.shots.every((shot: { keyframe: string; qc: { ok: boolean } }) => shot.keyframe && shot.qc.ok));
   assert.equal(job.sandboxIds.length, 0);
+  assert.equal(job.ownerId, undefined);
 
   const locked = await songPatch(
     new Request("http://localhost/api/song/" + job.id, {
       method: "PATCH",
-      headers: { "content-type": "application/json" },
+      headers: session.headers({ "content-type": "application/json" }),
       body: JSON.stringify({ shotId: job.grid.shots[0].id, locked: true }),
     }),
     { params: Promise.resolve({ id: job.id }) },
@@ -48,7 +73,7 @@ test("demo plan returns a beat grid and keyframes without launching GPUs", async
   const live = await songRender(
     new Request("http://localhost/api/song/" + job.id, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: session.headers({ "content-type": "application/json" }),
       body: JSON.stringify({ action: "live" }),
     }),
     { params: Promise.resolve({ id: job.id }) },
@@ -58,7 +83,7 @@ test("demo plan returns a beat grid and keyframes without launching GPUs", async
   const dry = await songRender(
     new Request("http://localhost/api/song/" + job.id, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: session.headers({ "content-type": "application/json" }),
       body: JSON.stringify({ action: "dry-run" }),
     }),
     { params: Promise.resolve({ id: job.id }) },
@@ -67,49 +92,49 @@ test("demo plan returns a beat grid and keyframes without launching GPUs", async
   const rendered = await dry.json();
   assert.equal(rendered.status, "succeeded");
   assert.equal(rendered.exports.length, 2);
-  const fetched = await songGet(new Request("http://localhost/api/song/" + job.id), {
+  const fetched = await songGet(new Request("http://localhost/api/song/" + job.id, { headers: session.headers() }), {
     params: Promise.resolve({ id: job.id }),
   });
   assert.equal(fetched.status, 200);
   forgetSongJobCache(job.id);
-  const reloaded = await songGet(new Request("http://localhost/api/song/" + job.id), {
+  const reloaded = await songGet(new Request("http://localhost/api/song/" + job.id, { headers: session.headers() }), {
     params: Promise.resolve({ id: job.id }),
   });
   assert.equal(reloaded.status, 200);
 });
 
-test("browser beat analysis plans a storyboard and dry-run keeps the uploaded wav", async () => {
+test("browser beat analysis plans a storyboard and dry-run deletes the uploaded wav", async () => {
+  const session = songSession();
   const bytes = wavBytes(12, 100);
   const decoded = decodeWav(bytes);
   const analysis = analysisFromSamples(decoded.samples, decoded.sampleRate);
-  const audioJobId = "11111111-2222-3333-4444-555555555555";
-  const audioName = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.wav";
-  await putSongObject(audioJobId, audioName, Buffer.from(bytes), "audio/wav");
-  const planned = await songPost(
-    new Request("http://localhost/api/song", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        analysis,
-        audioJobId,
-        audioName,
-        action: "plan",
-        pipeline: "fast",
-        parallelism: 2,
-        creditCapUsd: 6,
-        source: "upload",
-        label: "upload.wav",
+  const planned = session.absorb(
+    await songPost(
+      new Request("http://localhost/api/song", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          analysis,
+          audioBase64: Buffer.from(bytes).toString("base64"),
+          action: "plan",
+          pipeline: "fast",
+          parallelism: 2,
+          creditCapUsd: 6,
+          source: "upload",
+          label: "upload.wav",
+        }),
       }),
-    }),
+    ),
   );
   assert.equal(planned.status, 200);
   const job = await planned.json();
   assert.equal(job.source.kind, "upload");
   assert.ok(job.audioName);
+  assert.equal(JSON.stringify(job).includes("audioBase64"), false);
   const dry = await songRender(
     new Request("http://localhost/api/song/" + job.id, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: session.headers({ "content-type": "application/json" }),
       body: JSON.stringify({ action: "dry-run" }),
     }),
     { params: Promise.resolve({ id: job.id }) },
@@ -118,9 +143,15 @@ test("browser beat analysis plans a storyboard and dry-run keeps the uploaded wa
   const rendered = await dry.json();
   assert.equal(rendered.status, "succeeded");
   assert.equal(rendered.exports.length, 2);
-  const master = await songGet(new Request("http://localhost/api/song/" + job.id + "?export=16:9"), {
-    params: Promise.resolve({ id: job.id }),
-  });
+  assert.equal(rendered.audioName, undefined);
+  assert.equal(await getSongObject(job.id, job.audioName), null);
+  const stored = await getSongJob(job.id);
+  assert.equal(stored?.audioName, undefined);
+  assert.equal(JSON.stringify(stored).includes("audioBase64"), false);
+  const master = await songGet(
+    new Request("http://localhost/api/song/" + job.id + "?export=16:9", { headers: session.headers() }),
+    { params: Promise.resolve({ id: job.id }) },
+  );
   assert.equal(master.status, 200);
   assert.equal(master.headers.get("content-type"), "video/mp4");
 });
@@ -192,6 +223,132 @@ test("song routes consult the existing render burst limiter", async () => {
     if (previousToken) process.env.KV_REST_API_TOKEN = previousToken;
     else delete process.env.KV_REST_API_TOKEN;
   }
+});
+
+test("another session cannot read, run, or export someone else's song job", async () => {
+  const owner = songSession();
+  const stranger = songSession();
+  const planned = owner.absorb(
+    await songPost(
+      new Request("http://localhost/api/song", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ demo: true, action: "plan", pipeline: "fast", parallelism: 2, creditCapUsd: 6 }),
+      }),
+    ),
+  );
+  assert.equal(planned.status, 200);
+  const job = await planned.json();
+  stranger.absorb(
+    await songPost(
+      new Request("http://localhost/api/song", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ demo: true, action: "plan", pipeline: "fast", parallelism: 2, creditCapUsd: 6 }),
+      }),
+    ),
+  );
+
+  const read = await songGet(new Request("http://localhost/api/song/" + job.id, { headers: stranger.headers() }), {
+    params: Promise.resolve({ id: job.id }),
+  });
+  assert.equal([403, 404].includes(read.status), true);
+
+  const run = await songRender(
+    new Request("http://localhost/api/song/" + job.id, {
+      method: "POST",
+      headers: stranger.headers({ "content-type": "application/json" }),
+      body: JSON.stringify({ action: "dry-run" }),
+    }),
+    { params: Promise.resolve({ id: job.id }) },
+  );
+  assert.equal([403, 404].includes(run.status), true);
+
+  const exported = await songGet(
+    new Request("http://localhost/api/song/" + job.id + "?export=16:9", { headers: stranger.headers() }),
+    { params: Promise.resolve({ id: job.id }) },
+  );
+  assert.equal([403, 404].includes(exported.status), true);
+
+  const owned = await songGet(new Request("http://localhost/api/song/" + job.id, { headers: owner.headers() }), {
+    params: Promise.resolve({ id: job.id }),
+  });
+  assert.equal(owned.status, 200);
+});
+
+test("one session cannot reference another session's audioKey", async () => {
+  const ownerRequest = new Request("http://localhost/api/song", { method: "POST" });
+  const owner = await songOwnerFrom(ownerRequest, true);
+  assert.ok(owner);
+  const audioName = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff.wav";
+  await putSongIntake(owner.id, audioName, Buffer.from(wavBytes(8, 96)), "audio/wav");
+
+  const stranger = songSession();
+  const bytes = wavBytes(8, 96);
+  const decoded = decodeWav(bytes);
+  const analysis = analysisFromSamples(decoded.samples, decoded.sampleRate);
+  const stolen = stranger.absorb(
+    await songPost(
+      new Request("http://localhost/api/song", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          analysis,
+          audioKey: audioName,
+          action: "plan",
+          pipeline: "fast",
+          parallelism: 2,
+          creditCapUsd: 6,
+          source: "upload",
+          label: "clip.wav",
+        }),
+      }),
+    ),
+  );
+  assert.equal([403, 404].includes(stolen.status), true);
+
+  const allowed = await songPost(
+    new Request("http://localhost/api/song", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: owner.cookie!.split(";")[0]! },
+      body: JSON.stringify({
+        analysis,
+        audioKey: audioName,
+        action: "plan",
+        pipeline: "fast",
+        parallelism: 2,
+        creditCapUsd: 6,
+        source: "upload",
+        label: "clip.wav",
+      }),
+    }),
+  );
+  assert.equal(allowed.status, 200);
+  const planned = await allowed.json();
+  const dry = await songRender(
+    new Request("http://localhost/api/song/" + planned.id, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: owner.cookie!.split(";")[0]! },
+      body: JSON.stringify({ action: "dry-run" }),
+    }),
+    { params: Promise.resolve({ id: planned.id }) },
+  );
+  assert.equal(dry.status, 200);
+  assert.equal(await readSongIntake(owner.id, audioName), null);
+  const stored = await getSongJob(planned.id);
+  assert.equal(stored?.intakeName, undefined);
+  assert.equal(JSON.stringify(stored).includes("audioBase64"), false);
+});
+
+test("abandoned uploaded audio expires and is swept", async () => {
+  const owner = await songOwnerFrom(new Request("http://localhost/api/song"), true);
+  assert.ok(owner);
+  const audioName = "cccccccc-dddd-eeee-ffff-000000000000.wav";
+  await putSongIntake(owner.id, audioName, Buffer.from(wavBytes(8, 90)), "audio/wav");
+  assert.ok(await readSongIntake(owner.id, audioName));
+  assert.equal(await sweepExpiredSongAudio(), 0);
+  assert.ok((await sweepExpiredSongAudio(Date.now() + SONG_AUDIO_TTL_MS + 1)) >= 1);
+  assert.equal(await readSongIntake(owner.id, audioName), null);
 });
 
 test("live POST stays closed and a foreign Suno host is rejected", async () => {

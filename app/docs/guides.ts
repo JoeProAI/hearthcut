@@ -261,6 +261,7 @@ export const guides: Guide[] = [
         "Song to Video",
         "Open Song to Video from Studio home or /?song=1. Upload MP3, WAV or M4A. Suno now locks most public downloads, so if a pasted URL fails, download the MP3/WAV from Suno and drop it into the uploader. Analyze beats, lock keyframes, then dry-run the multi-GPU plan at $0 before any live spot render.",
         "Fast LTX-2.5 Multi-Take uses three takes per shot. Hybrid Max-Quality adds Wan hero shots, SeedVR2 and RIFE. Set GPU parallelism from 1 to 8 and a hard per-job cap. Live Daytona stays closed until ENABLE_SONG_VIDEO is authorized.",
+        "Song jobs and uploaded audio stay bound to the signed-in account or the anonymous studio session. Temporary song audio is deleted after the dry-run or when the job finishes.",
       ],
       [
         "Export has no sound",
