@@ -40,5 +40,15 @@ export function storage(id: string) {
       );
       return this.get(name);
     },
+    async saveNamed(name: string, bytes: Buffer, contentType: string) {
+      await client.send(new PutObjectCommand({ ...object(name), Body: bytes, ContentType: contentType }));
+      return name;
+    },
+    async read(name: string) {
+      const response = await client.send(new GetObjectCommand(object(name)));
+      const bytes = await response.Body?.transformToByteArray();
+      if (!bytes?.byteLength) throw Error("Empty media object");
+      return Buffer.from(bytes);
+    },
   };
 }

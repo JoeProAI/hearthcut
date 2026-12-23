@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import test from "node:test";
 import { analyzeDemoSong } from "../lib/song-audio";
+import { forgetSongJobCache, getSongJob, saveSongJob } from "../lib/song-store";
+import { getSongObject, putSongObject } from "../lib/song-media";
 import { applyMockKeyframes, buildCastSheet } from "../lib/song-keyframes";
 import { runDrySongPipeline, runLiveSongPipeline } from "../lib/song-orchestrator";
 import { estimateSongJob, type SongJob } from "../lib/song-video";
@@ -30,6 +36,16 @@ function job(cap = 18): SongJob {
   };
 }
 
+function tinyMp4(): Uint8Array {
+  const dir = mkdtempSync(path.join(tmpdir(), "song-clip-"));
+  const file = path.join(dir, "clip.mp4");
+  const made = spawnSync("ffmpeg", ["-nostdin", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=black:s=320x180:d=0.4:r=24", "-pix_fmt", "yuv420p", file]);
+  if (made.status !== 0) throw new Error("Could not make a test clip.");
+  return new Uint8Array(readFileSync(file));
+}
+
+const CLIP = tinyMp4();
+
 function sandbox(overrides: Partial<RunnerSandbox> = {}): RunnerSandbox & { removed: boolean; events: string[] } {
   const events: string[] = [];
   const handle: RunnerSandbox & { removed: boolean; events: string[] } = {
@@ -51,8 +67,10 @@ function sandbox(overrides: Partial<RunnerSandbox> = {}): RunnerSandbox & { remo
     async upload(remotePath) {
       events.push(`upload:${remotePath}`);
     },
-    async download() {
-      return new TextEncoder().encode('{"ok":true}');
+    async download(remotePath) {
+      events.push(`download:${remotePath}`);
+      if (remotePath.endsWith(".json")) return new TextEncoder().encode('{"ok":true}');
+      return CLIP;
     },
     async exec() {
       events.push("exec");
@@ -152,14 +170,13 @@ test("live song launch deletes every sandbox after success and after a worker fa
   assert.ok(boxes.length >= 1);
   assert.ok(boxes.every((box) => box.removed));
   assert.ok(boxes.every((box) => box.events.includes("autostop:15")));
+  assert.ok(boxes.some((box) => box.events.some((event) => event.startsWith("download:") && event.endsWith(".mp4"))));
+  assert.equal(planned.exports.length, 2);
+  assert.equal(planned.status, "succeeded");
 
-  const failed = sandbox({
-    async exec() {
-      failed.events.push("exec");
-      return { exitCode: 2, stdout: "render failed" };
-    },
-  });
+  const failedBoxes: Array<ReturnType<typeof sandbox>> = [];
   const broken = job(18);
+  broken.id = "song-fail";
   broken.parallelism = 8;
   broken.estimate = estimateSongJob({
     pipeline: "fast",
@@ -171,11 +188,64 @@ test("live song launch deletes every sandbox after success and after a worker fa
     () =>
       runLiveSongPipeline(broken, {
         async create() {
-          return failed;
+          const handle = sandbox({
+            id: `fail-${failedBoxes.length}`,
+            async exec() {
+              handle.events.push("exec");
+              return { exitCode: 2, stdout: "render failed" };
+            },
+          });
+          failedBoxes.push(handle);
+          return handle;
         },
         async close() {},
       }),
     /exited 2/,
   );
-  assert.equal(failed.removed, true);
+  assert.ok(failedBoxes.length >= 1);
+  assert.ok(failedBoxes.every((box) => box.removed));
+});
+
+test("live song shards overlap instead of waiting for each sandbox to finish", async () => {
+  let inFlight = 0;
+  let peak = 0;
+  const planned = job(18);
+  planned.id = "song-parallel";
+  planned.parallelism = 4;
+  planned.estimate = estimateSongJob({
+    pipeline: "fast",
+    parallelism: 4,
+    shots: planned.grid.shots,
+    creditCapUsd: 18,
+  });
+  await runLiveSongPipeline(planned, {
+    async create() {
+      const handle = sandbox({
+        id: `par-${peak}-${inFlight}`,
+        async exec() {
+          inFlight += 1;
+          peak = Math.max(peak, inFlight);
+          handle.events.push("exec");
+          await new Promise((resolve) => setTimeout(resolve, 40));
+          inFlight -= 1;
+          return { exitCode: 0, stdout: "rendered" };
+        },
+      });
+      return handle;
+    },
+    async close() {},
+  });
+  assert.ok(peak >= 2, `expected overlapping workers, peak was ${peak}`);
+});
+
+test("song jobs reload after the in-memory cache is cleared", async () => {
+  const planned = job();
+  planned.id = "song-store";
+  await saveSongJob(planned);
+  forgetSongJobCache(planned.id);
+  const loaded = await getSongJob(planned.id);
+  assert.equal(loaded?.id, planned.id);
+  await putSongObject(planned.id, "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.mp4", Buffer.from("export"), "video/mp4");
+  const stored = await getSongObject(planned.id, "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.mp4");
+  assert.equal(stored?.toString(), "export");
 });

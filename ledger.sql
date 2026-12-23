@@ -23,3 +23,10 @@ CREATE TABLE IF NOT EXISTS studio_renders (
 );
 CREATE INDEX IF NOT EXISTS studio_renders_owner ON studio_renders(workspace,created_at DESC);
 ALTER TABLE studio_renders ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE IF NOT EXISTS studio_song_jobs (
+  id text PRIMARY KEY,
+  payload jsonb NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE studio_song_jobs ENABLE ROW LEVEL SECURITY;

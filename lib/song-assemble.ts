@@ -3,6 +3,14 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { BeatGrid, SongAspect, SongPipeline } from "./song-video";
 
+export function ffmpegAvailable(): Promise<boolean> {
+  return new Promise((resolve) => {
+    const child = spawn("ffmpeg", ["-version"], { stdio: "ignore" });
+    child.on("error", () => resolve(false));
+    child.on("close", (code) => resolve(code === 0));
+  });
+}
+
 export async function assembleDryRun(opts: {
   jobId: string;
   grid: BeatGrid;
@@ -11,6 +19,9 @@ export async function assembleDryRun(opts: {
   outDir: string;
   watermark: boolean;
 }): Promise<{ aspect: SongAspect; path: string }[]> {
+  if (!(await ffmpegAvailable())) {
+    throw new Error("FFMPEG_UNAVAILABLE");
+  }
   await mkdir(opts.outDir, { recursive: true });
   const listPath = path.join(opts.outDir, "shots.txt");
   const clips: string[] = [];
@@ -35,9 +46,34 @@ export async function assembleDryRun(opts: {
     ]);
     clips.push(clip);
   }
-  await writeFile(listPath, clips.map((clip) => `file '${clip.replaceAll("'", "'\\''")}'`).join("\n"));
+  return assembleFromClips({
+    clips,
+    audioPath: opts.audioPath,
+    outDir: opts.outDir,
+    pipeline: opts.pipeline,
+    watermark: opts.watermark,
+    listPath,
+  });
+}
+
+export async function assembleFromClips(opts: {
+  clips: string[];
+  audioPath: string;
+  outDir: string;
+  pipeline: SongPipeline;
+  watermark: boolean;
+  listPath?: string;
+}): Promise<{ aspect: SongAspect; path: string }[]> {
+  if (!(await ffmpegAvailable())) throw new Error("FFMPEG_UNAVAILABLE");
+  await mkdir(opts.outDir, { recursive: true });
+  const listPath = opts.listPath ?? path.join(opts.outDir, "shots.txt");
+  await writeFile(listPath, opts.clips.map((clip) => `file '${clip.replaceAll("'", "'\\''")}'`).join("\n"));
   const master = path.join(opts.outDir, "master-16x9.mp4");
   const mark = opts.watermark ? ",drawtext=text='studio.dollargif.com':x=w-tw-24:y=h-th-18:fontsize=18:fontcolor=white@0.7" : "";
+  const grade =
+    opts.pipeline === "hybrid"
+      ? "eq=contrast=1.08:saturation=1.05,noise=alls=5:allf=t"
+      : "eq=contrast=1.04:saturation=1.02";
   await ffmpeg([
     "-f",
     "concat",
@@ -48,7 +84,7 @@ export async function assembleDryRun(opts: {
     "-i",
     opts.audioPath,
     "-filter_complex",
-    `[0:v]scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,fps=24${mark}[v];[1:a]loudnorm=I=-14:LRA=11:TP=-1.5[a]`,
+    `[0:v]scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,fps=24,${grade}${mark}[v];[1:a]loudnorm=I=-14:LRA=11:TP=-1.5[a]`,
     "-map",
     "[v]",
     "-map",

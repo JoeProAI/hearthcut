@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { analyzeDemoSong, allowedSunoUrl } from "../lib/song-audio";
-import { estimateBpm, planBeatGrid } from "../lib/beat-grid";
+import { analyzeDemoSong, allowedSunoUrl, wavBytes } from "../lib/song-audio";
+import { estimateBpm, planBeatGrid, planShots } from "../lib/beat-grid";
+import { analysisFromSamples, decodeWav, extractAllowlistedAudioUrl, looksLikeAudio } from "../lib/song-decode";
+import { quoteSongJob } from "../lib/song-video";
 import { applyMockKeyframes, buildCastSheet, consistencyGate, lockShot } from "../lib/song-keyframes";
 import { estimateSongJob, resolveSongCap, shardShots, songSandboxSpec } from "../lib/song-video";
 import { assertNoSnapshot } from "../lib/daytona-runner";
@@ -23,6 +25,56 @@ test("demo beat grid finds 120 BPM, song sections and longer verse holds than dr
   assert.ok(drop.every((shot) => shot.cut === "beat"));
   const covered = grid.shots.at(-1)?.end ?? 0;
   assert.ok(Math.abs(covered - grid.durationSec) < 0.05);
+  const beatSet = new Set(grid.beats.map((beat) => Math.round(beat * 1000) / 1000));
+  for (const shot of grid.shots.slice(0, -1)) {
+    assert.ok(beatSet.has(shot.end) || Math.abs(shot.end - grid.durationSec) < 0.05, `${shot.id} ends at ${shot.end}`);
+    assert.ok(Math.abs(shot.duration - (shot.end - shot.start)) < 0.002);
+  }
+  const durationSum = grid.shots.reduce((sum, shot) => sum + shot.duration, 0);
+  assert.ok(Math.abs(durationSum - grid.durationSec) < 0.05);
+});
+
+test("long fast songs keep full coverage inside the shot cap", () => {
+  const durationSec = 238;
+  const beats = Array.from({ length: Math.floor(durationSec / 0.4) }, (_, index) => Math.round(index * 0.4 * 1000) / 1000);
+  const shots = planShots({
+    durationSec,
+    beats,
+    sections: [
+      { kind: "intro", start: 0, end: 20 },
+      { kind: "verse", start: 20, end: 80 },
+      { kind: "chorus", start: 80, end: 120 },
+      { kind: "drop", start: 120, end: 180 },
+      { kind: "outro", start: 180, end: 238 },
+    ],
+    style: "night",
+    pipelineHero: false,
+  });
+  assert.ok(shots.length <= 180);
+  assert.equal(shots[0]?.start, 0);
+  assert.equal(shots.at(-1)?.end, durationSec);
+  const durationSum = shots.reduce((sum, shot) => sum + shot.duration, 0);
+  assert.ok(Math.abs(durationSum - durationSec) < 0.05);
+  assert.ok(shots.every((shot) => Math.abs(shot.duration - (shot.end - shot.start)) < 0.002));
+});
+
+test("WAV decode and beat analysis work without a server ffmpeg binary", () => {
+  const bytes = wavBytes(12, 120);
+  assert.equal(looksLikeAudio(bytes), true);
+  const decoded = decodeWav(bytes);
+  const analysis = analysisFromSamples(decoded.samples, decoded.sampleRate);
+  assert.ok(analysis.durationSec >= 11.9);
+  assert.ok(analysis.beats.length >= 8);
+  assert.equal(analysis.bpm, 120);
+});
+
+test("Suno page HTML resolves to an allowlisted audio URL", () => {
+  const html = `<html><audio src="https://cdn1.suno.ai/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.mp3"></audio></html>`;
+  assert.equal(
+    extractAllowlistedAudioUrl(html, allowedSunoUrl),
+    "https://cdn1.suno.ai/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.mp3",
+  );
+  assert.equal(looksLikeAudio(new TextEncoder().encode("<!doctype html><html></html>")), false);
 });
 
 test("BPM estimate folds double-time gaps back into a musical range", () => {
@@ -67,4 +119,7 @@ test("song cap is independent of the $5 shot cap and shards across the GPU pool"
   assert.equal(spec.autoStopInterval, 15);
   assert.equal("snapshot" in spec, false);
   assert.doesNotThrow(() => assertNoSnapshot(spec));
+  const quote = quoteSongJob(cheap);
+  assert.ok(quote.credits >= 1);
+  assert.equal(quote.freeEligible, false);
 });

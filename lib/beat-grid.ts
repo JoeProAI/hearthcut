@@ -82,6 +82,35 @@ function holdBeats(kind: SongSectionKind): number {
   return 4;
 }
 
+const MAX_SHOTS = 180;
+
+function beatMarks(durationSec: number, beats: number[]): number[] {
+  const marks = [0];
+  for (const beat of beats) {
+    if (beat > 0.02 && beat < durationSec - 0.02) marks.push(Math.round(beat * 1000) / 1000);
+  }
+  marks.push(durationSec);
+  return [...new Set(marks)].sort((a, b) => a - b);
+}
+
+function chooseEnd(cursor: number, kind: SongSectionKind, marks: number[], durationSec: number, forceLong: boolean): number {
+  const later = marks.filter((mark) => mark > cursor + 0.04);
+  if (!later.length) return durationSec;
+  const minHold = kind === "drop" ? 0.28 : forceLong ? 2.4 : 1.2;
+  const maxHold = kind === "drop" && !forceLong ? 0.85 : forceLong ? 8 : 5;
+  const preferred = kind === "drop" && !forceLong ? 1 : holdBeats(kind);
+  const window = later.filter((mark) => {
+    const hold = mark - cursor;
+    return hold + 1e-6 >= minHold && hold <= maxHold + 1e-6;
+  });
+  const pool = window.length ? window : later.filter((mark) => mark - cursor >= minHold);
+  const choices = pool.length ? pool : later;
+  const targetIndex = Math.min(choices.length - 1, Math.max(0, preferred - 1));
+  let end = choices[Math.min(targetIndex, choices.length - 1)] ?? durationSec;
+  if (durationSec - end < 0.35) end = durationSec;
+  return Math.min(durationSec, end);
+}
+
 export function planShots(input: {
   durationSec: number;
   beats: number[];
@@ -89,29 +118,27 @@ export function planShots(input: {
   style: string;
   pipelineHero: boolean;
 }): SongShot[] {
-  const beats = input.beats.length ? input.beats : evenBeats(input.durationSec, 120);
+  const marks = beatMarks(input.durationSec, input.beats.length ? input.beats : evenBeats(input.durationSec, 120));
   const shots: SongShot[] = [];
   let cursor = 0;
-  let beatIndex = 0;
-  while (cursor < input.durationSec - 0.05) {
-    while (beatIndex < beats.length && beats[beatIndex] < cursor - 0.001) beatIndex += 1;
+  while (cursor < input.durationSec - 0.05 && shots.length < MAX_SHOTS) {
     const kind = sectionAt(input.sections, cursor);
-    const span = holdBeats(kind);
-    const targetBeat = beats[Math.min(beats.length - 1, beatIndex + span)] ?? input.durationSec;
-    let end = kind === "drop" ? Math.min(input.durationSec, (beats[beatIndex] ?? cursor) + 60 / estimateBpm(beats)) : targetBeat;
-    if (kind !== "drop") end = Math.min(input.durationSec, Math.max(cursor + 1.6, Math.min(cursor + 5, end)));
-    else end = Math.min(input.durationSec, Math.max(cursor + 0.4, end));
-    if (end <= cursor + 0.05) end = Math.min(input.durationSec, cursor + 0.5);
-    const duration = Math.round((end - cursor) * 1000) / 1000;
+    const remainingSlots = MAX_SHOTS - shots.length;
+    const remainingTime = input.durationSec - cursor;
+    const forceLong = remainingSlots <= 1 || remainingTime / remainingSlots > (kind === "drop" ? 0.7 : 3.2);
+    const end = shots.length === MAX_SHOTS - 1 ? input.durationSec : chooseEnd(cursor, kind, marks, input.durationSec, forceLong);
+    const start = Math.round(cursor * 1000) / 1000;
+    const stop = Math.round(end * 1000) / 1000;
+    const duration = Math.round((stop - start) * 1000) / 1000;
     const index = shots.length;
     shots.push({
       id: `shot-${String(index + 1).padStart(2, "0")}`,
       index,
-      start: Math.round(cursor * 1000) / 1000,
-      end: Math.round(end * 1000) / 1000,
+      start,
+      end: stop,
       duration,
       section: kind,
-      cut: kind === "drop" ? "beat" : "hold",
+      cut: kind === "drop" && !forceLong ? "beat" : "hold",
       hero: input.pipelineHero && (kind === "chorus" || kind === "drop"),
       prompt: shotPrompt(kind, input.style, index),
       locked: false,
@@ -126,11 +153,13 @@ export function planShots(input: {
       })),
       selectedTake: 0,
     });
-    cursor = end;
-    beatIndex += span;
-    if (shots.length > 180) break;
+    cursor = stop;
   }
-  if (shots.length) shots[shots.length - 1].end = input.durationSec;
+  if (shots.length) {
+    const last = shots[shots.length - 1];
+    last.end = input.durationSec;
+    last.duration = Math.round((last.end - last.start) * 1000) / 1000;
+  }
   return shots;
 }
 
@@ -164,6 +193,7 @@ export function planBeatGrid(input: {
   bpmHint?: number;
   style?: string;
   hybrid?: boolean;
+  energy?: number[];
 }): BeatGrid {
   const durationSec = Math.max(0.5, input.durationSec);
   const sampleRate = input.sampleRate ?? 22050;
@@ -175,7 +205,7 @@ export function planBeatGrid(input: {
         : evenBeats(durationSec, input.bpmHint ?? 120);
   const beats = detected.filter((beat) => beat >= 0 && beat <= durationSec);
   const bpm = input.bpmHint && input.bpmHint >= 70 && input.bpmHint <= 180 ? Math.round(input.bpmHint) : estimateBpm(beats);
-  const energy = input.samples ? energyCurve(input.samples, sampleRate) : evenEnergy(durationSec);
+  const energy = input.energy?.length ? input.energy : input.samples ? energyCurve(input.samples, sampleRate) : evenEnergy(durationSec);
   const sections = detectSections(durationSec, energy);
   const shots = planShots({
     durationSec,

@@ -1164,7 +1164,7 @@ export function useEditor() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.repeat || typingTarget(event.target) || document.querySelector("dialog[open], .welcome, .takes-entry")) return;
+      if (event.repeat || typingTarget(event.target) || document.querySelector("dialog[open], .welcome, .takes-entry, .songbay")) return;
       const key = event.key.toLowerCase();
       if (event.code === "Space") {
         event.preventDefault();

@@ -1,3 +1,4 @@
+import { starterRateUsd, type JobQuote } from "./billing";
 import { GPU_CLASSES, AUTO_STOP_SECONDS, DEFAULT_GPU_IMAGE, SANDBOX_BOOT_SEC } from "./models";
 import type { SandboxSpec } from "./types";
 
@@ -105,6 +106,10 @@ export interface SongJob {
   style: string;
   characterNote: string;
   source: { kind: "demo" | "upload" | "suno"; label: string };
+  audioName?: string;
+  preview?: { mode: "storyboard"; audioUrl?: string };
+  workspaceId?: string;
+  credits?: number;
   grid: BeatGrid;
   estimate: SongEstimate;
   workers: SongWorkerStatus[];
@@ -116,7 +121,7 @@ export interface SongJob {
     grain: "35mm";
     loudnorm: true;
   };
-  exports: { aspect: SongAspect; path: string; url: string }[];
+  exports: { aspect: SongAspect; path: string; url: string; name?: string }[];
   error?: string;
   sandboxIds: string[];
 }
@@ -254,4 +259,18 @@ export function shardShots(shots: SongShot[], parallelism: number): SongShot[][]
 export function sandboxCostUsd(runtimeSec: number): number {
   const gpu = GPU_CLASSES.find((item) => item.id === "rtx-pro-6000")!;
   return Math.max(0.01, runtimeSec * gpu.usdPerSecond);
+}
+
+export function quoteSongJob(estimate: SongEstimate): JobQuote {
+  const credits = Math.max(1, Math.ceil(estimate.costUsd / starterRateUsd()));
+  return {
+    band: "generate",
+    label: estimate.pipeline === "hybrid" ? "Song to Video · Hybrid" : "Song to Video · Fast LTX-2.5",
+    credits,
+    spotLowUsd: estimate.costUsdLow,
+    spotHighUsd: estimate.costUsd,
+    freeEligible: false,
+    fourK: false,
+    note: "Live song renders reserve studio credits before any Spot GPU starts.",
+  };
 }

@@ -1,11 +1,14 @@
-import { mkdir } from "node:fs/promises";
-import path from "node:path";
 import { NextResponse } from "next/server";
 import { watermarkEnabled } from "@/lib/crew";
-import { analyzeDemoSong, analyzeSongBytes, fetchSunoAudio, readUpload, writeDemoWav } from "@/lib/song-audio";
-import { assembleDryRun } from "@/lib/song-assemble";
+import { allowBurst } from "@/lib/limits";
+import { storage } from "@/lib/media";
+import { analyzeDemoSong, analyzeSongBytes, planFromAnalysis, readUpload } from "@/lib/song-audio";
+import { analysisFromSamples, decodeWav, isSongAnalysis } from "@/lib/song-decode";
+import { retainSongAudio } from "@/lib/song-files";
+import { finishDryRun, launchLive } from "@/lib/song-handlers";
 import { applyMockKeyframes, buildCastSheet, consistencyGate } from "@/lib/song-keyframes";
-import { planSongWorkers, refreshEstimate, runDrySongPipeline, runLiveSongPipeline } from "@/lib/song-orchestrator";
+import { getSongObject } from "@/lib/song-media";
+import { planSongWorkers } from "@/lib/song-orchestrator";
 import { saveSongJob } from "@/lib/song-store";
 import {
   clampParallelism,
@@ -17,7 +20,6 @@ import {
   type SongJob,
   type SongPipeline,
 } from "@/lib/song-video";
-import { workspaceIdFrom } from "@/lib/workspace";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -25,12 +27,23 @@ export const maxDuration = 800;
 
 const fail = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
+function burstKey(request: Request) {
+  return request.headers.get("x-vercel-forwarded-for") || request.headers.get("x-forwarded-for") || "song-anon";
+}
+
 export function GET() {
   return NextResponse.json(songVideoAvailability());
 }
 
 export async function POST(request: Request) {
   const contentType = request.headers.get("content-type") || "";
+  const length = Number(request.headers.get("content-length") || 0);
+  if (length > 4.5 * 1024 * 1024) {
+    return fail("This request is over the 4.5 MB upload limit. Decode the song in the browser or upload it to studio storage.", 413);
+  }
+  if (!(await allowBurst("render", "song-plan:" + burstKey(request), 8))) {
+    return fail("Wait a minute before analyzing another song.", 429);
+  }
   try {
     if (contentType.startsWith("multipart/form-data")) {
       const form = await request.formData();
@@ -58,23 +71,48 @@ export async function POST(request: Request) {
       });
       return finishPlan(request, grid, record, { kind: "demo", label: "Studio demo click track" }, null);
     }
-    if (typeof record.sunoUrl === "string" && record.sunoUrl.trim()) {
-      const fetched = await fetchSunoAudio(record.sunoUrl.trim());
-      const grid = await analyzeSongBytes(fetched.bytes, {
+    if (isSongAnalysis(record.analysis)) {
+      const grid = planFromAnalysis(record.analysis, {
         style: typeof record.style === "string" ? record.style : "",
         hybrid: record.pipeline === "hybrid",
-        label: "suno-track",
       });
-      return finishPlan(request, grid, record, { kind: "suno", label: fetched.label }, fetched.bytes);
+      let audioBytes: Uint8Array | null = null;
+      if (typeof record.audioName === "string" && typeof record.audioJobId === "string") {
+        const stored = await getSongObject(record.audioJobId, record.audioName);
+        if (stored) audioBytes = new Uint8Array(stored);
+      } else if (typeof record.audioName === "string" && typeof record.audioWorkspace === "string") {
+        try {
+          audioBytes = new Uint8Array(await storage(record.audioWorkspace).read(record.audioName));
+        } catch {
+          audioBytes = null;
+        }
+      }
+      const sourceKind = record.source === "suno" ? "suno" : "upload";
+      return finishPlan(
+        request,
+        grid,
+        record,
+        { kind: sourceKind, label: typeof record.label === "string" ? record.label : sourceKind },
+        audioBytes,
+        typeof record.audioName === "string" ? record.audioName : undefined,
+      );
     }
     if (typeof record.audioBase64 === "string") {
       const bytes = Uint8Array.from(Buffer.from(record.audioBase64, "base64"));
-      const grid = await analyzeSongBytes(bytes, {
-        style: typeof record.style === "string" ? record.style : "",
-        hybrid: record.pipeline === "hybrid",
-        label: typeof record.filename === "string" ? record.filename : "upload.wav",
-      });
+      if (bytes.byteLength > 4 * 1024 * 1024) return fail("Decode large songs in the browser before planning.", 413);
+      const grid = String.fromCharCode(bytes[0] ?? 0, bytes[1] ?? 0, bytes[2] ?? 0, bytes[3] ?? 0) === "RIFF"
+        ? planFromAnalysis(analysisFromSamples(decodeWav(bytes).samples, decodeWav(bytes).sampleRate), {
+            style: typeof record.style === "string" ? record.style : "",
+            hybrid: record.pipeline === "hybrid",
+          })
+        : await analyzeSongBytes(bytes, {
+            style: typeof record.style === "string" ? record.style : "",
+            hybrid: record.pipeline === "hybrid",
+          });
       return finishPlan(request, grid, record, { kind: "upload", label: "upload" }, bytes);
+    }
+    if (typeof record.sunoUrl === "string" && record.sunoUrl.trim()) {
+      return fail("Import the Suno track first, then decode it in the browser.", 400);
     }
     return fail("Upload audio, paste a Suno URL, or start the demo track.");
   } catch (error) {
@@ -120,6 +158,7 @@ async function finishPlan(
   record: Record<string, unknown>,
   source: SongJob["source"],
   audioBytes: Uint8Array | null,
+  audioName?: string,
 ) {
   const pipeline: SongPipeline = isPipeline(record.pipeline) ? record.pipeline : "fast";
   const parallelism = clampParallelism(record.parallelism);
@@ -143,6 +182,7 @@ async function finishPlan(
     style,
     characterNote,
     source,
+    audioName,
     grid: planned,
     estimate,
     workers: [],
@@ -163,71 +203,17 @@ async function finishPlan(
   if (!gate.ok) return fail(`Keyframe QC failed for ${gate.failed.join(", ")}.`, 422);
   job.status = "keyframes";
   job.workers = planSongWorkers(job);
+  if (audioBytes) await retainSongAudio(job, audioBytes, source.kind === "upload" ? "upload.wav" : "suno.mp3");
 
   const action = record.action === "live" || record.action === "dry-run" ? record.action : "plan";
   if (action === "plan") {
-    saveSongJob(job);
+    await saveSongJob(job);
     return NextResponse.json(job);
   }
 
   if (action === "live" || mode === "live") {
-    const available = songVideoAvailability();
-    if (!available.live) {
-      job.status = "rejected";
-      job.error = "Live Song-to-Video is closed. Dry-run stays available at $0.";
-      saveSongJob(job);
-      return NextResponse.json(job, { status: 409 });
-    }
-    const workspace = await workspaceIdFrom(request);
-    if ("error" in workspace) return fail(workspace.error, 401);
-    if (!estimate.launchAllowed) {
-      job.status = "rejected";
-      job.error = estimate.blockers.map((blocker) => blocker.message).join(" ");
-      saveSongJob(job);
-      return NextResponse.json(job, { status: 422 });
-    }
-    try {
-      await runLiveSongPipeline(job);
-    } catch (error) {
-      job.status = "failed";
-      job.error = error instanceof Error ? error.message : "Live song render failed.";
-      saveSongJob(job);
-      return NextResponse.json(job, { status: 502 });
-    }
-    saveSongJob(job);
-    return NextResponse.json(job);
+    return launchLive(request, job);
   }
 
-  await runDrySongPipeline(job);
-  const dir = path.join("/tmp", "studio-song", job.id);
-  await mkdir(dir, { recursive: true });
-  const audioPath = path.join(dir, "source.wav");
-  if (audioBytes) {
-    const { writeFile } = await import("node:fs/promises");
-    await writeFile(audioPath, audioBytes);
-  } else {
-    await writeDemoWav(audioPath, job.grid.durationSec, job.grid.bpm);
-  }
-  try {
-    const exports = await assembleDryRun({
-      jobId: job.id,
-      grid: job.grid,
-      pipeline,
-      audioPath,
-      outDir: dir,
-      watermark: job.watermark,
-    });
-    job.exports = exports.map((item) => ({
-      ...item,
-      url: `/api/song/${job.id}?export=${encodeURIComponent(item.aspect)}`,
-    }));
-  } catch (error) {
-    job.status = "failed";
-    job.error = error instanceof Error ? error.message : "Dry-run assemble failed.";
-    saveSongJob(job);
-    return NextResponse.json(job, { status: 500 });
-  }
-  refreshEstimate(job, pipeline, parallelism, creditCapUsd);
-  saveSongJob(job);
-  return NextResponse.json(job);
+  return finishDryRun(job, pipeline, parallelism, creditCapUsd);
 }

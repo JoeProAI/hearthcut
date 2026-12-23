@@ -1,7 +1,10 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Lock, RefreshCw, Unlock, Upload } from "lucide-react";
+import { detectBeats } from "@/lib/beats";
+import { energyCurve, estimateBpm } from "@/lib/beat-grid";
+import type { SongAnalysis } from "@/lib/song-decode";
 import type { SongJob, SongPipeline, SongShot } from "@/lib/song-video";
 import "./song.css";
 
@@ -28,32 +31,124 @@ export function SongVideo({ watermark }: { watermark: boolean }) {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [demo, setDemo] = useState(true);
+  const [previewUrl, setPreviewUrl] = useState("");
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const [previewShot, setPreviewShot] = useState(0);
 
   const selected = useMemo(() => job?.grid.shots ?? [], [job]);
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
+
+  async function analyzeBlob(blob: Blob): Promise<SongAnalysis> {
+    const context = new AudioContext();
+    try {
+      const decoded = await context.decodeAudioData(await blob.arrayBuffer());
+      const sampleRate = 22050;
+      const length = Math.max(1, Math.ceil(decoded.duration * sampleRate));
+      const samples = new Float32Array(length);
+      for (let index = 0; index < length; index += 1) {
+        const source = Math.min(decoded.length - 1, Math.floor((index * decoded.sampleRate) / sampleRate));
+        let sum = 0;
+        for (let channel = 0; channel < decoded.numberOfChannels; channel += 1) {
+          sum += decoded.getChannelData(channel)[source] ?? 0;
+        }
+        samples[index] = sum / decoded.numberOfChannels;
+      }
+      const beats = detectBeats(samples, sampleRate);
+      return {
+        durationSec: Math.round(decoded.duration * 1000) / 1000,
+        sampleRate,
+        beats,
+        energy: energyCurve(samples, sampleRate),
+        bpm: estimateBpm(beats),
+      };
+    } finally {
+      await context.close();
+    }
+  }
+
+  async function storeAudio(blob: Blob, filename: string) {
+    const ext = filename.toLowerCase().endsWith(".wav") ? "wav" : filename.toLowerCase().endsWith(".m4a") ? "m4a" : "mp3";
+    const slot = await fetch("/api/song/upload", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ext, size: blob.size }),
+    });
+    const body = await slot.json().catch(() => ({}));
+    if (!slot.ok || body.mode !== "r2" || typeof body.url !== "string") return null;
+    const put = await fetch(body.url, { method: "PUT", headers: { "If-None-Match": "*", "Content-Type": blob.type || "application/octet-stream" }, body: blob });
+    if (!put.ok) return null;
+    return { audioName: body.name as string, audioWorkspace: body.workspace as string };
+  }
 
   async function plan(nextDemo = demo) {
     setError("");
     setBusy("Reading the song and locking the beat grid…");
     try {
       let next: SongJob;
-      if (file && !nextDemo) {
-        const form = new FormData();
-        form.set("audio", file);
-        form.set("action", "plan");
-        form.set("pipeline", pipeline);
-        form.set("parallelism", String(parallelism));
-        form.set("creditCapUsd", String(cap));
-        form.set("style", style);
-        form.set("characterNote", characterNote || characterFile?.name || "");
-        next = await readError(await fetch("/api/song", { method: "POST", body: form }));
-      } else {
+      if (nextDemo || (!file && !sunoUrl.trim())) {
         next = await readError(
           await fetch("/api/song", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              demo: nextDemo || (!file && !sunoUrl.trim()),
-              sunoUrl: nextDemo ? undefined : sunoUrl.trim() || undefined,
+              demo: true,
+              action: "plan",
+              pipeline,
+              parallelism,
+              creditCapUsd: cap,
+              style,
+              characterNote: characterNote || characterFile?.name || "",
+            }),
+          }),
+        );
+        setPreviewUrl("");
+      } else {
+        let blob: Blob;
+        let source: "upload" | "suno" = "upload";
+        let label = file?.name || "upload";
+        let stored: { audioName: string; audioWorkspace?: string; audioJobId?: string } | null = null;
+        if (file) {
+          blob = file;
+          stored = await storeAudio(file, file.name);
+        } else {
+          source = "suno";
+          const imported = await fetch("/api/song/suno", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ sunoUrl: sunoUrl.trim() }),
+          });
+          const payload = await imported.json().catch(() => ({}));
+          if (!imported.ok) throw new Error(payload.error || "Could not import that Suno track.");
+          label = payload.label || "suno";
+          if (typeof payload.read === "string") {
+            blob = await (await fetch(payload.read)).blob();
+          } else if (typeof payload.audioBase64 === "string") {
+            const binary = Uint8Array.from(atob(payload.audioBase64), (char) => char.charCodeAt(0));
+            blob = new Blob([binary], { type: "audio/mpeg" });
+          } else {
+            throw new Error("Suno import did not return audio.");
+          }
+          stored = { audioName: payload.audioName, audioJobId: payload.jobId };
+        }
+        const analysis = await analyzeBlob(blob);
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        setPreviewUrl(URL.createObjectURL(blob));
+        next = await readError(
+          await fetch("/api/song", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              analysis,
+              source,
+              label,
+              audioName: stored?.audioName,
+              audioWorkspace: stored?.audioWorkspace,
+              audioJobId: stored?.audioJobId,
               action: "plan",
               pipeline,
               parallelism,
@@ -150,7 +245,7 @@ export function SongVideo({ watermark }: { watermark: boolean }) {
                   setSunoUrl(event.target.value);
                   setDemo(false);
                 }}
-                placeholder="https://suno.com/song/…"
+                placeholder="https://suno.com/song/… or a Suno CDN audio URL"
               />
             </label>
             <label>
@@ -268,6 +363,31 @@ export function SongVideo({ watermark }: { watermark: boolean }) {
                   <figcaption>{item.aspect} export</figcaption>
                 </figure>
               ))}
+            </div>
+          )}
+
+          {job.preview?.mode === "storyboard" && (
+            <div className="songpreview">
+              <h2>Storyboard preview</h2>
+              {job.grid.shots[previewShot]?.keyframe ? <img src={job.grid.shots[previewShot].keyframe} alt="" /> : null}
+              <p>
+                {job.grid.shots[previewShot]?.id} · {job.grid.shots[previewShot]?.section} ·{" "}
+                {job.grid.shots[previewShot]?.duration.toFixed(2)}s
+              </p>
+              {previewUrl ? (
+                <audio
+                  ref={audioRef}
+                  src={previewUrl}
+                  controls
+                  onTimeUpdate={(event) => {
+                    const time = event.currentTarget.currentTime;
+                    const index = job.grid.shots.findIndex((shot) => time >= shot.start && time < shot.end);
+                    if (index >= 0) setPreviewShot(index);
+                  }}
+                />
+              ) : (
+                <p>Demo dry-run keeps the click track on the server. Upload a song to hear it against the storyboard.</p>
+              )}
             </div>
           )}
         </section>

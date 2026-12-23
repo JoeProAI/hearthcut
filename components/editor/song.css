@@ -234,6 +234,15 @@
   background: #000;
   border-radius: 8px;
 }
+.songpreview {
+  margin-top: 16px;
+  display: grid;
+  gap: 10px;
+}
+.songpreview img,
+.songpreview audio {
+  width: min(640px, 100%);
+}
 .songbay [role="alert"] {
   color: #ff5978;
 }

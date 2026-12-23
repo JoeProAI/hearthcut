@@ -126,6 +126,7 @@ export async function runSpotJob(opts: {
   workerFile?: string;
   command?: string;
   extraFiles?: { remotePath: string; bytes: Uint8Array }[];
+  beforeCleanup?: (box: RunnerSandbox, workerResult: unknown) => Promise<void>;
   // Only transfer ownership after a successful execution and cleanup.
   handoff?: (box:RunnerSandbox)=>Promise<boolean>;
 }): Promise<RunResult> {
@@ -177,6 +178,7 @@ export async function runSpotJob(opts: {
       throw new Error(`Worker exited ${exec.exitCode}: ${exec.stdout.slice(-1500)}`);
     }
     result = { sandboxId: sandbox.id, stdout: exec.stdout.slice(-4000), workerResult };
+    if (opts.beforeCleanup) await opts.beforeCleanup(sandbox, workerResult);
     if (opts.handoff) transferred = await opts.handoff(sandbox);
   } catch (error) {
     primary = error;
