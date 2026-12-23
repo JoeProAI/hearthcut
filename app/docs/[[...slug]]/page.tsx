@@ -17,6 +17,7 @@ import {
   CircleHelp,
 } from "lucide-react";
 import { guides, href, anchor } from "../guides";
+import { socialMetadata } from "../../social";
 import { Finder, Calculator } from "../tools";
 import "../docs.css";
 
@@ -33,6 +34,12 @@ const icons = [
   CircleHelp,
 ];
 type Props = { params: Promise<{ slug?: string[] }> };
+
+// Pre-render the guides so even crawlers that don't handle streamed metadata get a full head.
+export function generateStaticParams() {
+  return guides.map(({ id }) => ({ slug: id ? id.split("/") : [] }));
+}
+
 async function pageIndex({ params }: Props) {
   const path = (await params).slug?.join("/") ?? "";
   const i = guides.findIndex((item) => item.id === path);
@@ -41,7 +48,14 @@ async function pageIndex({ params }: Props) {
 }
 export async function generateMetadata(props: Props) {
   const item = guides[await pageIndex(props)];
-  return { title: item.title + " | DollarGIF Studio Docs", description: item.summary };
+  const title = item.title + " | DollarGIF Studio Docs";
+  const url = href(item.id);
+  return {
+    title,
+    description: item.summary,
+    alternates: { canonical: url },
+    ...socialMetadata(title, item.summary, url),
+  };
 }
 
 export default async function Docs(props: Props) {

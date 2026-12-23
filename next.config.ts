@@ -1,6 +1,12 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  async rewrites() {
+    return [
+      { source: "/favicon.ico", destination: "/brand/dollargif/favicon.ico" },
+      { source: "/icon.svg", destination: "/brand/dollargif/icon.svg" },
+    ];
+  },
   // Bundle the Firebase token verifier so Vercel does not require ESM jose from CommonJS.
   transpilePackages: ["firebase-admin", "jwks-rsa", "jose"],
   outputFileTracingIncludes: { "/api/music": ["./worker/ace.py"], "/api/shot": ["./worker/shot.py"], "/api/jobs": ["./worker/comfy_ffmpeg_worker.py"] },
