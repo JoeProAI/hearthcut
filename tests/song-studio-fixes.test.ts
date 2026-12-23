@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { fetchSunoAudio, SUNO_LOCKED_MESSAGE } from "../lib/song-audio";
 import { INLINE_AUDIO_LIMIT, STORAGE_UPLOAD_FAILED, shouldInlineAudio, storeSongAudio } from "../lib/song-upload";
-import { isStudioSongSearch, studioHref, studioViewFromLocation } from "../lib/studio-history";
+import { isStudioSongSearch, shouldReplaceStudioHistory, studioHref, studioViewFromLocation } from "../lib/studio-history";
 
 test("small songs stay inline and skip the R2 PUT", async () => {
   assert.equal(shouldInlineAudio(INLINE_AUDIO_LIMIT), true);
@@ -41,6 +41,10 @@ test("studio history keeps song mode on the query string and home without it", (
   assert.equal(studioViewFromLocation("?song=1", null), "song");
   assert.equal(studioViewFromLocation("/", { studioView: "home" }), "home");
   assert.equal(studioViewFromLocation("/", { studioView: "editor" }), "editor");
+  assert.equal(shouldReplaceStudioHistory("push", "/", "/", "home", "editor"), false);
+  assert.equal(shouldReplaceStudioHistory("push", "/", "/", "editor", "editor"), true);
+  assert.equal(shouldReplaceStudioHistory("push", "/", "/?song=1", "editor", "song"), false);
+  assert.equal(shouldReplaceStudioHistory("replace", "/", "/", "home", "home"), true);
 });
 
 test("locked Suno downloads tell the user to upload the file instead", async () => {

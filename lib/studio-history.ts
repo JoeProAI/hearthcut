@@ -27,3 +27,14 @@ export function studioViewFromLocation(search: string, state: unknown): StudioVi
   if (params.get("music") === "1" || params.get("editor") === "1" || params.has("checkout")) return "editor";
   return "home";
 }
+
+export function shouldReplaceStudioHistory(
+  mode: "push" | "replace",
+  currentHref: string,
+  nextHref: string,
+  currentView: StudioView,
+  nextView: StudioView,
+): boolean {
+  if (mode === "replace") return true;
+  return currentHref === nextHref && currentView === nextView;
+}

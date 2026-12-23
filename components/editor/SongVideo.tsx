@@ -17,7 +17,7 @@ async function readError(response: Response) {
   return data as SongJob;
 }
 
-export function SongVideo({ watermark }: { watermark: boolean }) {
+export function SongVideo({ watermark, active = true }: { watermark: boolean; active?: boolean }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [phase, setPhase] = useState<Phase>("intake");
   const [file, setFile] = useState<File | null>(null);
@@ -204,7 +204,7 @@ export function SongVideo({ watermark }: { watermark: boolean }) {
   }
 
   return (
-    <div className="songbay">
+    <div className={active ? "songbay" : undefined} hidden={!active}>
       <header className="songhead">
         <div>
           <p className="kicker">SONG TO VIDEO</p>

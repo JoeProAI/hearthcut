@@ -44,7 +44,7 @@ import { useEditor } from "./use-editor";
 import { ShotPanel } from "./ShotPanel";
 import { ExportPanel } from "./ExportPanel";
 import { SongVideo } from "./SongVideo";
-import { studioHref, studioViewFromLocation, type StudioView } from "@/lib/studio-history";
+import { shouldReplaceStudioHistory, studioHref, studioViewFromLocation, type StudioView } from "@/lib/studio-history";
 import "./studio.css";
 
 const tabs = [
@@ -70,7 +70,8 @@ export function Editor() {
     const next = studioHref(location.pathname, location.search, view === "song", location.hash);
     const current = location.pathname + location.search + location.hash;
     const state = { studioView: view };
-    if (mode === "replace" || current === next) history.replaceState(state, "", next);
+    const currentView = studioViewFromLocation(location.search, history.state);
+    if (shouldReplaceStudioHistory(mode, current, next, currentView, view)) history.replaceState(state, "", next);
     else history.pushState(state, "", next);
   }
   function applyStudioView(view: StudioView) {
@@ -138,6 +139,7 @@ export function Editor() {
     if (next) api.setSelectedId(next.id);
   };
   const duration = formatTimecode(api.programDuration).slice(3);
+  const songMode = !intro && (destination === "song" || panel === 5);
   return (
     <>
     {intro && <StartHere api={api} enter={enter}/>}
@@ -179,8 +181,7 @@ export function Editor() {
           )}
         </div>
       </header>
-      {destination === "song" || panel === 5 ? (
-        <main className="cutroom songcut">
+      <main className="cutroom songcut" hidden={!songMode}>
         <nav className="toolrail" aria-label="Editor panels">
           {tabs.map(([name, Icon], i) => (
             <button key={name} aria-pressed={i === 5} onClick={() => { setDestination(i === 5 ? "song" : "editor"); writeStudioHistory(i === 5 ? "song" : "editor"); open(i); }}>
@@ -189,14 +190,14 @@ export function Editor() {
             </button>
           ))}
         </nav>
-        <SongVideo watermark={watermark} />
-        </main>
-      ) : (
+        <SongVideo watermark={watermark} active={songMode} />
+      </main>
+      {!songMode && (
       <>
       <main className="cutroom">
         <nav className="toolrail" aria-label="Editor panels">
           {tabs.map(([name, Icon], i) => (
-            <button key={name} aria-pressed={!focus && i === panel} onClick={() => { if (i === 5) { setDestination("song"); writeStudioHistory("song"); } else { setDestination("editor"); writeStudioHistory("editor"); } open(i); }}>
+            <button key={name} aria-pressed={!focus && i === panel} onClick={() => { if (i === 5) { setDestination("song"); writeStudioHistory("song"); } else { writeStudioHistory("editor"); } open(i); }}>
               <Icon />
               {name}
             </button>
