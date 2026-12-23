@@ -187,13 +187,13 @@ export function CreditsDrawer({ api }: { api: EditorController }) {
               </span>
             </label>
             <label className="field">
-              <span>CUSTOM COMFY JSON</span>
+              <span>Custom render settings</span>
               <textarea
                 value={api.comfyImport}
                 disabled={!entitlements?.comfyImport}
                 onChange={(event) => api.setComfyImport(event.target.value)}
                 placeholder={
-                  entitlements?.comfyImport ? "Paste a ComfyUI prompt" : "Batch pack unlocks import"
+                  entitlements?.comfyImport ? "Paste your workflow JSON" : "Batch pack unlocks import"
                 }
                 rows={4}
               />

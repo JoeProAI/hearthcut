@@ -197,7 +197,7 @@ export function SongVideo({ watermark }: { watermark: boolean }) {
 
   async function render(mode: "dry-run" | "live") {
     setError("");
-    setBusy(mode === "dry-run" ? "Dry-run: sharding mock takes across the GPU plan…" : "Launching spot workers…");
+    setBusy(mode === "dry-run" ? "Preparing a free preview…" : "Starting your render…");
     setPhase("render");
     try {
       if (!job) throw new Error("Analyze the song before rendering.");
@@ -221,11 +221,11 @@ export function SongVideo({ watermark }: { watermark: boolean }) {
       <header className="songhead">
         <div>
           <p className="kicker">SONG TO VIDEO</p>
-          <h1>Beat-locked picture for a finished track</h1>
-          <p>Upload a song or paste a Suno URL. Lock the cast, pick a pipeline, then dry-run the multi-GPU plan at $0.</p>
+          <h1>Cut a video to your song</h1>
+          <p>Upload a song or paste a Suno link. Preview the storyboard for free, then choose which shots to keep.</p>
         </div>
         <div className="songmeta">
-          <span>{watermark ? "Watermark on free GPU results" : "No watermark for testers"}</span>
+          <span>{watermark ? "Watermark on free renders" : "No watermark"}</span>
           <span>16:9 master + 9:16 cut</span>
         </div>
       </header>
@@ -233,7 +233,7 @@ export function SongVideo({ watermark }: { watermark: boolean }) {
       {phase === "intake" && (
         <section className="songintake">
           <div className="songcard">
-            <h2>Intake</h2>
+            <h2>Choose a song</h2>
             <label className="drop">
               <Upload size={18} />
               <strong>{file ? file.name : "Drop MP3, WAV or M4A"}</strong>
@@ -289,21 +289,21 @@ export function SongVideo({ watermark }: { watermark: boolean }) {
           </div>
 
           <div className="songcard">
-            <h2>Pipeline and cap</h2>
+            <h2>Quality and budget</h2>
             <button className={pipeline === "fast" ? "pick on" : "pick"} onClick={() => { setPipeline("fast"); setCap(6); }}>
               <strong>Fast LTX-2.5 Multi-Take</strong>
-              <small>Spot RTX PRO 6000 pool · 3 takes/shot · about 3.5–5.2¢/clip · est. $4–6/song</small>
+              <small>3 takes/shot · about 3.5–5.2¢/clip · est. $4–6/song</small>
             </button>
             <button className={pipeline === "hybrid" ? "pick on" : "pick"} onClick={() => { setPipeline("hybrid"); setCap(18); }}>
               <strong>Hybrid Max-Quality</strong>
               <small>LTX-2.5 motion + Wan 2.2 hero shots · SeedVR2 · RIFE · film LUT · est. $12–18/song</small>
             </button>
             <label>
-              GPU parallelism · {parallelism} Spot RTX PRO 6000{parallelism === 1 ? "" : "s"}
+              Render up to {parallelism} {parallelism === 1 ? "shot" : "shots"} at once
               <input type="range" min={1} max={8} value={parallelism} onChange={(event) => setParallelism(Number(event.target.value))} />
             </label>
             <label>
-              Hard per-job credit cap (USD)
+              Spending limit per video (USD)
               <input type="number" min={0.5} max={25} step={0.5} value={cap} onChange={(event) => setCap(Number(event.target.value))} />
             </label>
             <button className="btn-cyan" disabled={!!busy} onClick={() => void plan()}>
@@ -343,11 +343,11 @@ export function SongVideo({ watermark }: { watermark: boolean }) {
           </div>
 
           <div className="workers">
-            <h2>GPU workers</h2>
+            <h2>Render progress</h2>
             <div className="workerrow">
               {(job.workers.length ? job.workers : Array.from({ length: parallelism }, (_, index) => ({ id: `plan-${index}`, index, shotIds: [], status: "queued" as const, takesDone: 0, takesTotal: 0 }))).map((worker) => (
                 <article key={worker.id}>
-                  <strong>GPU {worker.index + 1}</strong>
+                  <strong>Group {worker.index + 1}</strong>
                   <span>{worker.status}</span>
                   <small>{worker.shotIds.length} shots · {worker.takesDone}/{worker.takesTotal || worker.shotIds.length * 3} takes</small>
                 </article>
@@ -356,12 +356,12 @@ export function SongVideo({ watermark }: { watermark: boolean }) {
           </div>
 
           <div className="songactions">
-            <button className="ghost" onClick={() => setPhase("intake")}>Back to intake</button>
+            <button className="ghost" onClick={() => setPhase("intake")}>Back to song settings</button>
             <button className="btn-cyan" disabled={!!busy} onClick={() => void render("dry-run")}>
-              Dry-run multi-GPU plan · $0
+              Preview render plan · $0
             </button>
             <button className="ghost" disabled={!!busy} onClick={() => void render("live")}>
-              Live spot render
+              Start live render
             </button>
           </div>
 
@@ -396,7 +396,7 @@ export function SongVideo({ watermark }: { watermark: boolean }) {
                   }}
                 />
               ) : (
-                <p>Demo dry-run keeps the click track on the server. Upload a song to hear it against the storyboard.</p>
+                <p>Upload a song to hear it alongside the storyboard.</p>
               )}
             </div>
           )}

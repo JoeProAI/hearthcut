@@ -77,8 +77,8 @@ export function MediaBin({ api }: { api: EditorController }) {
       )}
       <p className="bin-note">Editing stays local. Shot renders upload the selected source files.</p>
       <div className="proof">
-        <header className="panel-title">Spot tests · 5s</header>
-        <p>RTX PRO 6000 / warm compute</p>
+        <header className="panel-title">Sample renders · 5s</header>
+        <p>Time and cost for each sample</p>
         {process.env.NEXT_PUBLIC_BENCHMARK_ORIGIN && (
           <section className="specs">
             {(["720p", "1080p", "combined"] as const).map((name) => (

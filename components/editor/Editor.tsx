@@ -22,7 +22,6 @@ import {
   Trash2,
   Plus,
   Minus,
-  AudioLines,
   Ticket,
   PanelRightClose,
   PanelRightOpen,
@@ -50,12 +49,12 @@ const tabs = [
   ["Shot lab", Clapperboard],
   ["Media", FolderOpen],
   ["Adjust", SlidersHorizontal],
-  ["Pipeline", PanelsTopLeft],
+  ["Render", PanelsTopLeft],
   ["Export", Download],
   ["Song", Disc3],
 ] as const;
-export function Editor() {
-  const api = useEditor();
+export function Editor({ practice = false }: { practice?: boolean }) {
+  const api = useEditor(practice);
   const [intro, setIntro] = useState(true);
   const [destination, setDestination] = useState<"editor"|"music"|"key"|"keyImage"|"image"|"video"|"ltx"|"export"|"song">("editor");
   const [watermark, setWatermark] = useState(false);
@@ -268,7 +267,7 @@ export function Editor() {
           <div className="pane" hidden={panel !== 2 && panel !== 3}>
             {panel === 3 && (
               <>
-                <h2>Pipeline</h2>
+                <h2>Render plan</h2>
                 <NodeRail api={api} />
                 <button
                   className="btn btn-cyan"
@@ -280,7 +279,7 @@ export function Editor() {
                 </button>
               </>
             )}
-            <Inspector api={api} adjust={panel === 2} music={()=>open(6)} />
+            <Inspector api={api} adjust={panel === 2} />
           </div>
           <div className="pane" hidden={panel !== 4}>
             <h2>Export</h2>
@@ -332,7 +331,6 @@ export function Editor() {
         </div>
         <Timeline api={api} zoom={zoom} edit={()=>open(2)} />
         <div className="foot">
-          <button className="makeMusic" onClick={()=>open(6)}><AudioLines size={15}/> Make music</button>
           <span role="status">{api.status}</span>
           <span>Select a clip to edit · Drag the edges to trim</span>
         </div>

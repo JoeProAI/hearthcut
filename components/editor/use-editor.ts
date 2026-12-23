@@ -2,7 +2,8 @@
 
 import {rate as musicRate,type compose} from "@/engine/score";
 
-import { paintFramed, paintIdle } from "@/engine/frame";
+import { PRACTICE_SHOTS } from "@/lib/practice";
+import { paintFramed, paintIdle, type Picture } from "@/engine/frame";
 import { encodeLoopingGif } from "@/engine/gif";
 import { paintRecipe } from "@/engine/recipes";
 import type { RecipeId } from "@/engine/recipes";
@@ -15,6 +16,8 @@ import { DEFAULT_MODEL_PICKS, STAGES } from "@/lib/models";
 import { applyTemplateClips, templateById } from "@/lib/templates";
 import {
   captureIndex,
+  normalizeEffects,
+  transitionAt,
   createId,
   layoutTrack,
   moveClip,
@@ -24,7 +27,7 @@ import {
   trackDuration,
   trimClip,
 } from "@/lib/timeline";
-import type { Clip } from "@/lib/timeline";
+import type { Clip, ClipEffects, LaidClip } from "@/lib/timeline";
 import type { AspectId, JobManifest, JobRecord, ModelPicks, StageId } from "@/lib/types";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -84,7 +87,7 @@ function pieceAt(clips: Clip[], time: number): string | null {
 
 function clipAt(clips: ReturnType<typeof layoutTrack>, time: number) {
   if (clips.length === 0) return null;
-  const hit = clips.find((clip) => time >= clip.start && time < clip.end - 0.0001);
+  const hit = clips.find((clip) => time >= clip.start && time < clip.end);
   if (hit) return hit;
   const last = clips[clips.length - 1];
   if (time >= last.end - 0.05) return last;
@@ -96,7 +99,7 @@ function previewScale(aspect: AspectId): number {
   return 2 / 3;
 }
 
-export function useEditor() {
+export function useEditor(practice = false) {
   const [projectName, setProjectName] = useState("Untitled Reel");
   const [aspect, setAspectState] = useState<AspectId>("16:9");
   const [fps, setFps] = useState<30 | 60>(30);
@@ -131,15 +134,14 @@ export function useEditor() {
   const [creditsOpen, setCreditsOpen] = useState(false);
   const [creditView, setCreditView] = useState<CreditView | null>(null);
   const [testCheckout, setTestCheckout] = useState<TestCheckout | null>(null);
-  const [ownerOpen, setOwnerOpen] = useState(false);
 
   const transport = useRef<Transport>({ time: 0, playing: false, rate: 1 });
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sinkRef = useRef<HTMLDivElement>(null);
   const buffers = useRef(new Map<string, AudioBuffer>());
   const videos = useRef(new Map<string, HTMLVideoElement>());
-  const activeVideo = useRef<HTMLVideoElement | null>(null);
-  const scratch = useRef<HTMLCanvasElement | null>(null);
+  const activeVideos = useRef(new Set<HTMLVideoElement>());
+  const scratch = useRef<HTMLCanvasElement[]>([]);
   const audioCtx = useRef<AudioContext | null>(null);
   const [muted, setMuted] = useState(false);
   const master = useRef<GainNode | null>(null);
@@ -158,17 +160,11 @@ export function useEditor() {
     return beats;
   }, [audioClips, beatsByAsset]);
 
-  const dataRef = useRef({
-    assets,
-    videoClips,
-    audioClips,
-    aspect,
-    stages,
-    captionText,
-    guides,
-    timelineBeats,
-  });
-  dataRef.current = { assets, videoClips, audioClips, aspect, stages, captionText, guides, timelineBeats };
+  const frameData = useMemo(() => ({
+    assets, fps, videoClips, audioClips, aspect, stages, captionText, guides,
+  }), [assets, fps, videoClips, audioClips, aspect, stages, captionText, guides]);
+  const dataRef = useRef(frameData);
+  dataRef.current = frameData;
 
   const activeCap = capOverride ?? creditCapUsd;
   const enabledStages = stages.filter((stage) => stage.enabled).map((stage) => stage.id);
@@ -193,28 +189,30 @@ export function useEditor() {
     };
   }
 
-  function scratchCanvas() {
-    if (!scratch.current) {
+  function scratchCanvas(slot: number) {
+    if (!scratch.current[slot]) {
       const canvas = document.createElement("canvas");
       canvas.width = 540;
       canvas.height = 960;
-      scratch.current = canvas;
+      scratch.current[slot] = canvas;
     }
-    return scratch.current;
+    return scratch.current[slot];
   }
 
-  function ensureVideo(asset: Asset): HTMLVideoElement | null {
+  function ensureVideo(asset: Asset, slot: number): HTMLVideoElement | null {
     if (!asset.url) return null;
-    let video = videos.current.get(asset.id);
+    const key = asset.id + ":" + slot;
+    let video = videos.current.get(key);
     if (!video) {
       video = document.createElement("video");
+      video.onerror = () => setStatus(`Could not load ${asset.name}. Check the file or try another clip.`);
       video.src = asset.url;
       video.muted = true;
       video.playsInline = true;
       video.preload = "auto";
       video.crossOrigin = "anonymous";
       sinkRef.current?.appendChild(video);
-      videos.current.set(asset.id, video);
+      videos.current.set(key, video);
     }
     return video;
   }
@@ -277,13 +275,19 @@ export function useEditor() {
   }
 
   function releaseVideo() {
-    activeVideo.current?.pause();
-    activeVideo.current = null;
+    activeVideos.current.forEach(video => video.pause());
+    activeVideos.current.clear();
   }
 
+  // Live playback and both export paths resolve the same frame pair. For a
+  // dissolve, hold the incoming head before the cut and outgoing tail after it.
   function renderInto(canvas: HTMLCanvasElement, at: number, scale: number, recording = false) {
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    if (!ctx) return;
+    const ctx = canvas.getContext("2d", { willReadFrequently: exportingRef.current && scale < 1 });
+    if (!ctx) {
+      if (exportingRef.current) throw Error("Canvas is unavailable.");
+      setStatus("Preview is unavailable. Reload to try again.");
+      return [];
+    }
     const data = dataRef.current;
     const size = deliverySize(data.aspect);
     const width = Math.max(2, Math.round(size.w * scale));
@@ -293,70 +297,80 @@ export function useEditor() {
       canvas.height = height;
     }
     const laid = layoutTrack(data.videoClips);
-    const clip = clipAt(laid, at);
-    const blurFill = data.stages.some((stage) => stage.id === "square-frame" && stage.enabled);
-    const duration = trackDuration(data.videoClips);
-    const caption = data.captionText.trim();
-    const showCaption = Boolean(caption) && at >= 0.35 && at <= Math.max(0.7, duration - 0.2);
-    let beat = 0;
-    for (const marker of data.timelineBeats) {
-      const distance = Math.abs(marker - at);
-      if (distance < 0.09) beat = Math.max(beat, 1 - distance / 0.09);
-    }
-    if (!clip) {
+    const current = clipAt(laid, at);
+    if (!current) {
       releaseVideo();
       paintIdle(ctx);
-      return;
+      return [];
     }
-    const asset = data.assets.find((item) => item.id === clip.assetId);
-    if (!asset) {
-      releaseVideo();
-      paintIdle(ctx);
-      return;
-    }
-    const local = Math.min(clip.outPoint - 0.001, clip.inPoint + Math.max(0, Math.min(at, clip.end) - clip.start));
+    const mix = transitionAt(laid, at);
+    const dissolve = mix?.incoming.transitionIn === "crossfade" ? mix : null;
+    const active = new Set<HTMLVideoElement>();
+    const waiting: HTMLVideoElement[] = [];
+    const offline = exportingRef.current && !recording;
+    const rolling = recording || (!offline && transport.current.playing && transport.current.rate === 1);
     const frameFonts = fonts();
-    const options = {
-      blurFill,
-      caption: showCaption ? caption : null,
+
+    function picture(clip: LaidClip, slot: number): Picture | undefined {
+      const asset = data.assets.find(item => item.id === clip.assetId);
+      if (!asset) return;
+      const local = Math.min(clip.outPoint - 0.001, clip.inPoint + Math.max(0, at - clip.start));
+      if (asset.recipe) {
+        const plate = scratchCanvas(slot);
+        paintRecipe(plate.getContext("2d")!, asset.recipe, local, frameFonts);
+        return { source: plate, width: plate.width, height: plate.height, clip };
+      }
+      const video = ensureVideo(asset, laid.indexOf(clip) % 2);
+      if (!video) return;
+      active.add(video);
+      const drift = Math.abs(video.currentTime - local);
+      if (rolling && at >= clip.start && at < clip.end) {
+        if (!video.seeking && (drift > (video.paused ? 0.025 : 0.15) || video.currentTime >= clip.outPoint))
+          video.currentTime = local;
+        if (video.paused && !video.ended) void video.play().catch(() => undefined);
+      } else {
+        if (!video.paused) video.pause();
+        if (drift > 0.0005 && !video.seeking) video.currentTime = local;
+      }
+      if (video.readyState < 2 || video.seeking) waiting.push(video);
+      if (video.readyState < 2) return;
+      return { source: video, width: video.videoWidth, height: video.videoHeight, clip };
+    }
+
+    const base = picture(dissolve?.outgoing ?? current, 0);
+    const incoming = dissolve ? picture(dissolve.incoming, 1) : undefined;
+    activeVideos.current.forEach(video => { if (!active.has(video)) video.pause(); });
+    activeVideos.current = active;
+
+    // Prime the next decoder before the first visible frame, including cuts
+    // between two trims from the same file.
+    if (!offline && !dissolve) {
+      const nextIndex = laid.indexOf(current) + 1;
+      const next = laid[nextIndex];
+      if (next && next.start - at < 1.25) {
+        const asset = data.assets.find(item => item.id === next.assetId);
+        const video = asset && ensureVideo(asset, nextIndex % 2);
+        if (video && !video.seeking && Math.abs(video.currentTime - next.inPoint) > 0.001)
+          video.currentTime = next.inPoint;
+      }
+    }
+    // A decoder seeking back to the outgoing trim can briefly present the
+    // *next* scene. Retain the previous composite until both pictures are ready.
+    if (waiting.length && (offline || dissolve)) return waiting;
+    if (!base && !incoming) {
+      if (offline) throw Error("Could not read the source frame. Check the clip.");
+      return waiting;
+    }
+    const caption = data.captionText.trim();
+    paintFramed(ctx, base ?? incoming!, {
+      blurFill: data.stages.some(stage => stage.id === "square-frame" && stage.enabled),
+      caption: caption && at >= 0.35 && at <= Math.max(0.7, laid.at(-1)!.end - 0.2) ? caption : null,
       guides: data.guides && canvas === canvasRef.current,
-      beat,
       aspect: data.aspect,
       fonts: frameFonts,
-    };
-    if (asset.recipe) {
-      releaseVideo();
-      const plate = scratchCanvas();
-      const plateCtx = plate.getContext("2d");
-      if (!plateCtx) return;
-      paintRecipe(plateCtx, asset.recipe, local, frameFonts);
-      paintFramed(ctx, plate, plate.width, plate.height, clip.grade, options);
-      return;
-    }
-    const video = ensureVideo(asset);
-    if (!video) {
-      paintIdle(ctx);
-      return;
-    }
-    const playingNow = recording || transport.current.playing && transport.current.rate === 1 && !exportingRef.current;
-    if (activeVideo.current && activeVideo.current !== video) activeVideo.current.pause();
-    activeVideo.current = video;
-    if (video.readyState >= 2) {
-      const drift = Math.abs(video.currentTime - local);
-      if (playingNow) {
-        if (video.paused) {
-          if (drift > 0.08) video.currentTime = local;
-          void video.play().catch(() => undefined);
-        } else if (drift > 0.35) video.currentTime = local;
-      } else if (drift > (exportingRef.current ? 0.001 : 0.045)) {
-        video.pause();
-        video.currentTime = local;
-      }
-      paintFramed(ctx, video, video.videoWidth || asset.width, video.videoHeight || asset.height, clip.grade, options);
-    } else {
-      if (Math.abs((video.currentTime || 0) - local) > 0.05) video.currentTime = local;
-      paintIdle(ctx);
-    }
+      frame: Math.floor(at * data.fps + 1e-6),
+    }, mix, base ? incoming : undefined);
+    return waiting;
   }
 
   function publishTime(next: number) {
@@ -375,7 +389,7 @@ export function useEditor() {
     setPlaying(false);
     setRate(1);
     stopAudio();
-    activeVideo.current?.pause();
+    releaseVideo();
     setMeter(0);
   }
 
@@ -452,7 +466,7 @@ export function useEditor() {
         return;
       }
     }
-    setStatus("PARK THE PLAYHEAD INSIDE A CLIP");
+    setStatus("Move the playhead inside the selected clip to split it.");
   }
 
   function deleteSelected() {
@@ -466,7 +480,7 @@ export function useEditor() {
     setVideoClips((clips) => removeClip(clips, selectedId));
     setAudioClips((clips) => removeClip(clips, selectedId));
     setSelectedId(null);
-    setStatus("CLIP LIFTED");
+    setStatus("Clip removed");
   }
 
   function selectedClip(): { clip: Clip; track: "video" | "audio" } | null {
@@ -514,18 +528,27 @@ export function useEditor() {
     try {
       const duration = 12;
       const url = "/reel/pacific-drift-12.mp4";
-      const res = await fetch(url, {priority:"low"});
-      if (!res.ok) throw Error("Pacific Drift is unavailable");
-      const buffer = await getAudio().decodeAudioData(await res.arrayBuffer());
+      let buffer: AudioBuffer;
+      if (practice) {
+        const { synthesizeBeatBed } = await import("@/engine/demo-audio");
+        buffer = (await synthesizeBeatBed(duration, 120)).buffer;
+      } else {
+        const res = await fetch(url, {priority:"low"});
+        if (!res.ok) throw Error("Pacific Drift is unavailable");
+        buffer = await getAudio().decodeAudioData(await res.arrayBuffer());
+      }
       const peaks = waveformPeaks(buffer.getChannelData(0),640);
       const audioId = createId("asset");
-      const pictures: Asset[] = [{id:createId("asset"),name:"Pacific Drift · Muse Video 2.mp4",
+      const pictures: Asset[] = practice ? PRACTICE_SHOTS.map(shot => ({
+        id: createId("asset"), name: shot.name + ".webm", kind: "video", duration: 3,
+        width: 1280, height: 720, url: shot.url,
+      })) : [{id:createId("asset"),name:"Pacific Drift · Muse Video 2.mp4",
         kind:"video",duration,width:1280,height:720,url}];
       setDemo(true);
       setComparison(null);
       const audioAsset: Asset = {
         id: audioId,
-        name: "Pacific Drift · Wave audio",
+        name: practice ? "Practice score" : "Pacific Drift · Wave audio",
         kind: "audio",
         duration: buffer.duration,
         width: 0,
@@ -549,7 +572,7 @@ export function useEditor() {
       buffers.current.clear();
       buffers.current.set(audioId, buffer);
       setAssets([...pictures, audioAsset]);
-      const clips = [0,3,6,9].map(inPoint => ({...makeClip(pictures[0]), inPoint, outPoint: inPoint+3}));
+      const clips = practice ? pictures.map(makeClip) : [0,3,6,9].map(inPoint => ({...makeClip(pictures[0]), inPoint, outPoint: inPoint+3}));
       setVideoClips(clips);
       setAudioClips([makeClip(audioAsset)]);
       setBeatsByAsset((current) => ({ ...current, [audioId]: detectBeats(buffer.getChannelData(0), buffer.sampleRate) }));
@@ -568,7 +591,7 @@ export function useEditor() {
       setContactSheet(false);
       setSelectedId(clips[0].id);
       setProjectName("Pacific Drift");
-      setStatus("Muse Video 2 · 4 shots · 12 seconds");
+      setStatus((practice ? "Practice reel" : "Muse Video 2") + " · 4 shots · 12 seconds");
     } catch (error) {
       setStatus(error instanceof Error ? error.message.toUpperCase() : "DEMO REEL FAILED");
     } finally {
@@ -619,7 +642,7 @@ export function useEditor() {
           ]);
           setBeatsByAsset((current) => ({ ...current, [asset.id]: beats }));
           setPeaksByAsset((current) => ({ ...current, [asset.id]: peaks }));
-          setStatus(`BED IN · ${file.name.toUpperCase()}`);
+          setStatus(`Audio added · ${file.name}`);
         } else {
           const meta = await probeVideo(url);
           let buffer: AudioBuffer | null = null;
@@ -676,7 +699,7 @@ export function useEditor() {
           } else setVideoClips((current) => [...current, clip]);
           added = clip;
           setSelectedId(clip.id);
-          setStatus(`PICTURE IN · ${file.name.toUpperCase()}`);
+          setStatus(`Video added · ${file.name}`);
         }
       } catch {
         URL.revokeObjectURL(url);
@@ -720,6 +743,7 @@ export function useEditor() {
       width: asset?.width || undefined,
       height: asset?.height || undefined,
       hasAudio: track === "video" && buffers.current.has(clip.assetId),
+      ...(track === "video" ? normalizeEffects(clip) : {}),
       grade: clip.grade,
       volume: clip.volume,
     };
@@ -728,7 +752,7 @@ export function useEditor() {
   async function runJob(mode: "dry-run" | "live") {
     if (busy) return;
     if (videoClips.length === 0) {
-      setStatus("ADD A PICTURE BEFORE THE JOB");
+      setStatus("Add a video before estimating.");
       return;
     }
     setBusy("job");
@@ -751,10 +775,10 @@ export function useEditor() {
         setStatus(payload.error || "JOB REJECTED");
       } else {
         const billing = payload.billing;
-        if (mode === "dry-run") setStatus("DRY RUN LOCKED · $0");
+        if (mode === "dry-run") setStatus("Render plan ready · No charge");
         else if (billing?.mode === "free") setStatus("FREE CREW PASS · CORNER MARK ON");
         else if (billing) setStatus(`${billing.credits} CREDITS SPENT`);
-        else setStatus("SPOT RUN COMPLETE");
+        else setStatus("Render complete");
         if (mode === "live") void refreshCredits();
       }
     } catch (error) {
@@ -821,11 +845,11 @@ export function useEditor() {
     if (busy) return;
     const length = videoDuration;
     if (length < 0.25) {
-      setStatus("ADD A PICTURE BEFORE EXPORT");
+      setStatus("Add a video before exporting.");
       return;
     }
     if (typeof MediaRecorder === "undefined") {
-      setStatus("THIS BROWSER HAS NO MEDIARECORDER");
+      setStatus("Video export is unavailable in this browser. Try Chrome.");
       return;
     }
     pause();
@@ -894,9 +918,9 @@ export function useEditor() {
         const step = () => {
           const elapsed = (performance.now() - started) / 1000;
           const at = Math.min(length, elapsed);
-          renderInto(exportCanvas, Math.min(at, length - 0.001), 1, true);
           const frame = captureIndex(elapsed, fps);
           if (frame > lastCapture) {
+            renderInto(exportCanvas, Math.min(frame / fps, length - 0.001), 1, true);
             captureFrame();
             lastCapture = frame;
           }
@@ -907,7 +931,7 @@ export function useEditor() {
         };
         requestAnimationFrame(step);
       });
-      activeVideo.current?.pause();
+      releaseVideo();
       recorder.stop();
       await stopped;
       await mix.close();
@@ -938,7 +962,7 @@ export function useEditor() {
         }
       }
       downloadBlob(blob, slug(projectName) + ".webm");
-      setStatus("WEBM PREVIEW SAVED · $0");
+      setStatus("WebM saved");
     } catch (error) {
       setStatus(error instanceof Error ? error.message.toUpperCase() : "EXPORT FAILED");
     } finally {
@@ -953,7 +977,7 @@ export function useEditor() {
     if (busy) return null;
     const length = programLength();
     if (length < 0.25) {
-      setStatus("ADD A PICTURE BEFORE THE LOOP");
+      setStatus("Add a video before making a GIF.");
       return null;
     }
     const slice = clampGifSlice(transport.current.time, options.seconds, length);
@@ -1008,7 +1032,7 @@ export function useEditor() {
         outputPath: `output/${slug(projectName)}-loop.gif`,
       });
       setExportProgress(1);
-      setStatus("LOOP SAVED · PALETTE COMMAND READY");
+      setStatus("GIF saved");
       return script;
     } catch (error) {
       setStatus(error instanceof Error ? error.message.toUpperCase() : "GIF EXPORT FAILED");
@@ -1022,20 +1046,30 @@ export function useEditor() {
   }
 
   async function settleFrame(canvas: HTMLCanvasElement, at: number, scale: number) {
-    renderInto(canvas, at, scale);
-    const video = activeVideo.current;
-    if (video && (video.seeking || video.readyState < 2)) {
-      await new Promise<void>((resolve) => {
+    // Re-evaluate after metadata loads, since a pending seek may have been
+    // for another frame. Never encode a stale frame on a decode timeout.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const waiting = renderInto(canvas, at, scale);
+      if (!waiting.length) return;
+      await Promise.all(waiting.map(video => new Promise<void>((resolve, reject) => {
         const finish = () => {
           window.clearTimeout(timer);
           video.removeEventListener("seeked", finish);
-          resolve();
+          video.removeEventListener("loadeddata", ready);
+          video.removeEventListener("error", finish);
+          if (video.error || video.readyState < 2 || video.seeking) reject(Error("Could not decode a frame. Check the clip."));
+          else resolve();
         };
-        const timer = window.setTimeout(finish, 700);
+        const timer = window.setTimeout(finish, 5000);
         video.addEventListener("seeked", finish);
-      });
-      renderInto(canvas, at, scale);
+        video.addEventListener("loadeddata", ready);
+        function ready() {
+          if (!video.seeking) finish();
+        }
+        video.addEventListener("error", finish);
+      })));
     }
+    throw Error("Could not seek to the requested frame.");
   }
 
   function paintLoopCaptions(canvas: HTMLCanvasElement, top: string, bottom: string) {
@@ -1107,10 +1141,11 @@ export function useEditor() {
     let last = performance.now();
     let lastPublish = 0;
     let lastMeter = 0;
+    let painted: { canvas: HTMLCanvasElement; data: typeof frameData; at: number } | undefined;
     const loop = (now: number) => {
       const current = transport.current;
       if (current.playing && !exportingRef.current) {
-        const delta = Math.min(0.05, (now - last) / 1000);
+        const delta = (now - last) / 1000;
         let next = current.time + delta * current.rate;
         const length = programLength();
         if (next >= length) {
@@ -1120,7 +1155,7 @@ export function useEditor() {
           setPlaying(false);
           setRate(1);
           stopAudio();
-          activeVideo.current?.pause();
+          releaseVideo();
         } else if (next <= 0) {
           next = 0;
           current.playing = false;
@@ -1137,8 +1172,12 @@ export function useEditor() {
       }
       last = now;
       const preview = canvasRef.current;
-      if (preview && !exportingRef.current)
-        renderInto(preview, transport.current.time, previewScale(dataRef.current.aspect));
+      const data = dataRef.current;
+      if (preview && !exportingRef.current &&
+          (painted?.canvas !== preview || painted.data !== data || painted.at !== current.time) && preview.clientWidth) {
+        const waiting = renderInto(preview, current.time, previewScale(data.aspect));
+        painted = waiting.length ? undefined : { canvas: preview, data, at: current.time };
+      }
       if (current.playing && analyser.current && now - lastMeter > 90) {
         const bins = new Uint8Array(analyser.current.fftSize);
         analyser.current.getByteTimeDomainData(bins);
@@ -1229,7 +1268,7 @@ export function useEditor() {
     if (params.get("checkout") === "success" || params.get("checkout") === "cancel") {
       setCreditsOpen(true);
       setStatus(
-        params.get("checkout") === "success" ? "CHECKOUT RETURNED · CREDITS LAND ON THE WEBHOOK" : "CHECKOUT CANCELLED",
+        params.get("checkout") === "success" ? "Checkout complete · Your balance will update shortly" : "CHECKOUT CANCELLED",
       );
     }
   }, []);
@@ -1248,11 +1287,14 @@ export function useEditor() {
     };
   }, []);
 
+  const mixKey = useMemo(() => JSON.stringify([audioClips, videoClips].map(track =>
+    track.map(({ assetId, inPoint, outPoint, volume }) => [assetId, inPoint, outPoint, volume])
+  )), [audioClips, videoClips]);
   useEffect(()=>{
     if(transport.current.playing && !exportingRef.current) startAudio(transport.current.time);
-    // Reschedule the live mix after a trim, split or volume change.
+    // Reschedule only for timing, order, source or volume changes, never for color edits.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[audioClips,videoClips]);
+  },[mixKey]);
   const laidVideo = layoutTrack(videoClips);
   const laidAudio = layoutTrack(audioClips);
   const selection = selectedClip();
@@ -1307,8 +1349,6 @@ export function useEditor() {
     setCreditsOpen,
     creditView,
     testCheckout,
-    ownerOpen,
-    setOwnerOpen,
     async buyPack(packId: string) {
       setBusy("job");
       try {
@@ -1396,6 +1436,7 @@ export function useEditor() {
     selection,
     assetFor,
     demo,
+    practice,
     clearProject,
     loadDemo,
     addFiles,
@@ -1529,6 +1570,11 @@ export function useEditor() {
       if (video) setVideoClips((clips) => trimClip(clips, id, edge, value, limit));
       if (audio) setAudioClips((clips) => trimClip(clips, id, edge, value, limit));
     },
+    setEffects(partial: Partial<ClipEffects>) {
+      if (selection?.track !== "video") return;
+      setVideoClips(clips => clips.map(clip => clip.id === selection.clip.id
+        ? { ...clip, ...normalizeEffects({ ...clip, ...partial }) } : clip));
+    },
     setGrade(partial: Partial<Clip["grade"]>) {
       if (!selection || selection.track !== "video") return;
       setVideoClips((clips) =>
@@ -1547,8 +1593,12 @@ export function useEditor() {
       const asset = assetFor(id);
       if (asset?.url) URL.revokeObjectURL(asset.url);
       buffers.current.delete(id);
-      videos.current.get(id)?.remove();
-      videos.current.delete(id);
+      for (const key of [id + ":0", id + ":1"]) {
+        const video = videos.current.get(key);
+        video?.pause();
+        video?.remove();
+        videos.current.delete(key);
+      }
       setAssets((current) => current.filter((item) => item.id !== id));
       setVideoClips((clips) => clips.filter((clip) => clip.assetId !== id));
       setAudioClips((clips) => clips.filter((clip) => clip.assetId !== id));

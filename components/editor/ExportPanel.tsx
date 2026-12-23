@@ -14,6 +14,7 @@ export function ExportPanel({ api, videoFirst = false }: { api: EditorController
   const [bottom, setBottom] = useState("");
   const [script, setScript] = useState("");
   const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState("");
   const exporting = api.busy === "export";
 
   async function runGif() {
@@ -21,6 +22,7 @@ export function ExportPanel({ api, videoFirst = false }: { api: EditorController
     if (command) {
       setScript(command);
       setCopied(false);
+      setCopyError("");
     }
   }
 
@@ -61,6 +63,7 @@ export function ExportPanel({ api, videoFirst = false }: { api: EditorController
         </button>
       </div>
       <p className="export-note" role="status">{exporting ? `Rendering ${Math.round(api.exportProgress * 100)}%` : api.status}</p>
+      <p className="export-note">Transitions, film looks and captions are included. Guides stay off.</p>
       {mode === "webm" ? (
         <>
           <button
@@ -122,22 +125,30 @@ export function ExportPanel({ api, videoFirst = false }: { api: EditorController
           </p>
           {script ? (
             <>
+              <p className="export-note">Optional script for the source clip only. The downloaded GIF includes your edits.</p>
               <div className="slate-actions">
                 <button
                   type="button"
                   className="btn btn-ghost"
-                  onClick={() => {
-                    void navigator.clipboard.writeText(script).then(() => setCopied(true));
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(script);
+                      setCopied(true);
+                      setCopyError("");
+                    } catch {
+                      setCopyError("Could not copy. Download the script instead.");
+                    }
                   }}
                 >
                   <Copy size={15} strokeWidth={1.75} />
-                  {copied ? "COPIED" : "COPY FFMPEG"}
+                  {copied ? "COPIED" : "Copy script"}
                 </button>
                 <button type="button" className="btn btn-ghost" onClick={downloadScript}>
                   <Download size={15} strokeWidth={1.75} />
                   SCRIPT
                 </button>
               </div>
+              {copyError && <p role="alert">{copyError}</p>}
               <pre className="code-well" data-testid="gif-script">
                 {script}
               </pre>

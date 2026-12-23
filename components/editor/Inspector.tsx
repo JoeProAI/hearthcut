@@ -2,6 +2,7 @@
 
 import { cashMultiple, creditPriceUsd } from "@/lib/billing";
 import { formatHms, formatHourlyRange, formatUsd, formatUsdRange } from "@/lib/format";
+import { TRANSITIONS, BLENDS, LOOKS, normalizeEffects } from "@/lib/timeline";
 import { GPU_CLASSES, STAGES } from "@/lib/models";
 import { TEMPLATES } from "@/lib/templates";
 import { Copy, Download } from "lucide-react";
@@ -11,18 +12,27 @@ import { ModelPicker } from "./ModelPicker";
 import type { EditorController } from "./use-editor";
 
 const TABS = [
-  ["script", "FFMPEG"],
-  ["comfy", "COMFY"],
-  ["manifest", "WORKER"],
+  ["script", "Edit"],
+  ["comfy", "Effects"],
+  ["manifest", "Details"],
 ] as const;
 
-export function Inspector({ api, adjust, music }: { music:()=>void; api: EditorController; adjust: boolean }) {
+export function Inspector({ api, adjust }: { api: EditorController; adjust: boolean }) {
   const [tab, setTab] = useState<(typeof TABS)[number][0]>("script");
   const [copied, setCopied] = useState("");
   const selected = api.selection;
   const lane=selected?.track==="audio"?api.audioClips:api.videoClips;
   const position=lane.findIndex(c=>c.id===selected?.clip.id);
   const source=selected?api.assetFor(selected.clip.assetId):undefined;
+  const effects = normalizeEffects(selected?.clip ?? {});
+  const previewTransition = selected?.track === "video" && position > 0 && effects.transitionIn !== "cut";
+  function playSelection() {
+    if (api.playing) return api.pause();
+    const start = lane[position]?.start ?? 0;
+    api.seek(previewTransition ? Math.max(lane[position - 1].start, start - effects.transitionDuration / 2 - .25) : start);
+    api.togglePlay();
+  }
+
   const text =
     api.job == null
       ? ""
@@ -44,7 +54,12 @@ export function Inspector({ api, adjust, music }: { music:()=>void; api: EditorC
 
   async function copyText() {
     if (!text) return;
-    await navigator.clipboard.writeText(text);
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      setCopied("failed");
+      return;
+    }
     setCopied(tab);
     window.setTimeout(() => setCopied(""), 1200);
   }
@@ -62,46 +77,40 @@ export function Inspector({ api, adjust, music }: { music:()=>void; api: EditorC
   }
 
   return (
-    <aside className="inspector" aria-label="Grade and GPU meter">
+    <aside className="inspector" aria-label="Clip settings and render estimate">
       {!adjust && (
         <>
           <section className="meter" data-testid="gpu-meter">
             <header className="panel-title">
               <span>RENDER ESTIMATE</span>
               <span className="meter-tools">
-                <button
-                  type="button"
-                  className={`owner-toggle ${api.ownerOpen ? "is-on" : ""}`}
-                  onClick={() => api.setOwnerOpen(!api.ownerOpen)}
-                >
-                  OWNER
-                </button>
                 <span className={`registry registry-${api.registry}`}>
-                  {api.registry === "live"
-                    ? "REGISTRY LIVE"
-                    : api.registry === "offline"
-                      ? "REGISTRY LOCAL"
-                      : "REGISTRY"}
+                  {api.registry === "live" ? "Online" : api.registry === "offline" ? "Offline" : "Checking…"}
                 </span>
               </span>
             </header>
-            {api.ownerOpen ? <OwnerMath api={api} /> : null}
             <p className="meter-cost" data-testid="cost-readout">
               {formatUsdRange(api.estimate.costUsdLow, api.estimate.costUsd)}
             </p>
             <p className="meter-sub">
-              {formatHms(api.estimate.runtimeSec)} · {api.estimate.peakVramGb} GB RESIDENT · CAP{" "}
+              {formatHms(api.estimate.runtimeSec)} · Spending limit{" "}
               {formatUsd(api.activeCap)}
             </p>
-            <div className="gpu-plates">
-              {GPU_CLASSES.map((gpu) => (
-                <div key={gpu.id} className={`gpu-plate ${api.estimate.gpuId === gpu.id ? "is-active" : ""}`}>
-                  <strong>{gpu.label}</strong>
-                  <span>{gpu.vramGb} GB</span>
-                  <em>{formatHourlyRange(gpu.usdPerHourLow, gpu.usdPerHourHigh)}</em>
+            {api.creditView?.owner && (
+              <details>
+                <summary>Owner cost breakdown</summary>
+                <OwnerMath api={api} />
+                <div className="gpu-plates">
+                  {GPU_CLASSES.map((gpu) => (
+                    <div key={gpu.id} className={`gpu-plate ${api.estimate.gpuId === gpu.id ? "is-active" : ""}`}>
+                      <strong>{gpu.label}</strong>
+                      <span>{gpu.vramGb} GB</span>
+                      <em>{formatHourlyRange(gpu.usdPerHourLow, gpu.usdPerHourHigh)}</em>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+              </details>
+            )}
             {api.estimate.blockers.length > 0 ? (
               <ul className="blockers">
                 {api.estimate.blockers.map((blocker) => (
@@ -109,10 +118,10 @@ export function Inspector({ api, adjust, music }: { music:()=>void; api: EditorC
                 ))}
               </ul>
             ) : (
-              <p className="meter-ok">Estimate sits inside the spot window and the credit cap.</p>
+              <p className="meter-ok">Within your time and spending limits.</p>
             )}
             <label className="field">
-              <span>CREDIT CAP USD</span>
+              <span>Spending limit (USD)</span>
               <input
                 type="number"
                 min={0.01}
@@ -128,12 +137,12 @@ export function Inspector({ api, adjust, music }: { music:()=>void; api: EditorC
             </label>
             <p className="bin-note">
               {api.daytonaConfigured
-                ? "Studio manages GPU access."
+                ? "Preview the cost before rendering."
                 : "Preview only. Estimates cost no credits."}
             </p>
           </section>
 
-          <ModelPicker api={api} />
+          <details><summary>Advanced model choices</summary><ModelPicker api={api} /></details>
         </>
       )}
       {adjust && (
@@ -145,11 +154,12 @@ export function Inspector({ api, adjust, music }: { music:()=>void; api: EditorC
             {selected ? (
               <div className="grade">
                 <strong className="segmentTitle">{source?.name} · {(selected.clip.outPoint-selected.clip.inPoint).toFixed(2)}s</strong>
-                <button className="btn btn-cyan" onClick={music}>{selected.track==="audio"?"Compose replacement music":"Make music for this video"}</button>
                 <Slider label={selected.track==="audio"?"Music volume":"Original sound"} min={0} max={1.5} step={.01} value={selected.clip.volume} onChange={api.setVolume}/>
                 <Slider label="Trim start (s)" min={0} max={Math.max(0,selected.clip.outPoint-.25)} step={.01} value={selected.clip.inPoint} onChange={v=>api.trim(selected.clip.id,"in",v)}/>
                 <Slider label="Trim end (s)" min={selected.clip.inPoint+.25} max={source?.duration??selected.clip.outPoint} step={.01} value={selected.clip.outPoint} onChange={v=>api.trim(selected.clip.id,"out",v)}/>
-                <button className="btn btn-ghost" onClick={()=>{if(api.playing)api.pause();else{api.seek(lane[position]?.start??0);api.togglePlay()}}}>{api.playing?"Pause":"Play from this clip"}</button>
+                <button className="btn btn-ghost" onClick={playSelection}>
+                  {api.playing ? "Pause" : previewTransition ? "Play from transition" : "Play from this clip"}
+                </button>
                 <div className="nudge-row">
                   <button
                     type="button"
@@ -170,8 +180,27 @@ export function Inspector({ api, adjust, music }: { music:()=>void; api: EditorC
                 </div>
                 {selected.track === "video" ? (
                   <>
+                    <div className="clipEffects">
+                      {position > 0 ? (
+                        <>
+                          <Choice label="Transition in" choices={TRANSITIONS} value={effects.transitionIn}
+                            onChange={transitionIn => api.setEffects({ transitionIn })} />
+                          {effects.transitionIn !== "cut" && (
+                            <Slider label="Transition (s)" min={0.15} max={1.5} step={0.05}
+                              value={effects.transitionDuration} onChange={transitionDuration => api.setEffects({ transitionDuration })} />
+                          )}
+                        </>
+                      ) : <small>Select a later shot to add a transition.</small>}
+                      <Choice label="Film look" choices={LOOKS} value={effects.look} onChange={look => api.setEffects({ look })} />
+                      <Choice label="Blend" choices={BLENDS} value={effects.blendMode} onChange={blendMode => api.setEffects({ blendMode })} />
+                      {effects.blendMode !== "source-over" && <small>Blends this shot with a blurred copy underneath.</small>}
+                      <div className="textureControls">
+                        <Slider label="Grain" min={0} max={100} step={1} value={effects.grain} onChange={grain => api.setEffects({ grain })} />
+                        <Slider label="Vignette" min={0} max={100} step={1} value={effects.vignette} onChange={vignette => api.setEffects({ vignette })} />
+                      </div>
+                    </div>
                     <Slider
-                      label="CONTRAST"
+                      label="Contrast"
                       min={0.5}
                       max={2}
                       step={0.01}
@@ -179,7 +208,7 @@ export function Inspector({ api, adjust, music }: { music:()=>void; api: EditorC
                       onChange={(value) => api.setGrade({ contrast: value })}
                     />
                     <Slider
-                      label="SATURATION"
+                      label="Saturation"
                       min={0}
                       max={2}
                       step={0.01}
@@ -187,7 +216,7 @@ export function Inspector({ api, adjust, music }: { music:()=>void; api: EditorC
                       onChange={(value) => api.setGrade({ saturation: value })}
                     />
                     <Slider
-                      label="SHARPEN"
+                      label="Sharpen"
                       min={0}
                       max={1}
                       step={0.01}
@@ -239,8 +268,8 @@ export function Inspector({ api, adjust, music }: { music:()=>void; api: EditorC
       {!adjust && (
         <section className="slate">
           <header className="panel-title">
-            <span>JOB SLATE</span>
-            <span>{api.job ? api.job.status.toUpperCase() : "EMPTY"}</span>
+            <span>Render plan</span>
+            <span>{api.job ? api.job.status === "dry-run" ? "PREVIEW" : api.job.status.toUpperCase() : "EMPTY"}</span>
           </header>
           <div className="tabbar" role="tablist">
             {TABS.map(([id, label]) => (
@@ -268,20 +297,19 @@ export function Inspector({ api, adjust, music }: { music:()=>void; api: EditorC
                   DOWNLOAD
                 </button>
               </div>
+              {copied === "failed" && <p role="alert">Could not copy. Download the file instead.</p>}
               <pre className="code-well" data-testid="job-script">
                 {text}
               </pre>
-              {api.job.error || api.jobError ? (
-                <p className="banner banner-error">{api.job.error || api.jobError}</p>
-              ) : null}
             </>
           ) : (
             <p className="bin-empty">
-              Dry run writes the filtergraph, the Comfy prompt, and the sandbox manifest. Nothing is billed.
+              Preview your render plan. Nothing is charged.
             </p>
           )}
+          {(api.jobError || api.job?.error) && <p className="banner banner-error" role="alert">{api.jobError || api.job?.error}</p>}
           <p className="bin-note">
-            Enabled stages:{" "}
+            Selected steps ·{" "}
             {api.stages
               .filter((stage) => stage.enabled)
               .map((stage) => STAGES.find((item) => item.id === stage.id)?.chip)
@@ -291,6 +319,22 @@ export function Inspector({ api, adjust, music }: { music:()=>void; api: EditorC
         </section>
       )}
     </aside>
+  );
+}
+
+function Choice<K extends string>({ label, choices, value, onChange }: {
+  label: string;
+  choices: Record<K, string>;
+  value: K;
+  onChange: (value: K) => void;
+}) {
+  return (
+    <label className="effectChoice">
+      {label}
+      <select aria-label={label} value={value} onChange={event => onChange(event.target.value as K)}>
+        {(Object.keys(choices) as K[]).map(key => <option key={key} value={key}>{choices[key]}</option>)}
+      </select>
+    </label>
   );
 }
 
@@ -313,10 +357,11 @@ function Slider({
     <label className="slider">
       <span>
         {label}
-        <em>{value.toFixed(2)}</em>
+        <em>{value.toFixed(step === 1 ? 0 : 2)}</em>
       </span>
       <input
         type="range"
+        aria-label={label}
         min={min}
         max={max}
         step={step}
@@ -328,7 +373,7 @@ function Slider({
 }
 
 function formatMultiple(value: number | null): string {
-  if (value === null || !Number.isFinite(value)) return "—";
+  if (value === null || !Number.isFinite(value)) return "N/A";
   return `${value.toFixed(1)}×`;
 }
 
@@ -340,7 +385,7 @@ function OwnerMath({ api }: { api: EditorController }) {
   return (
     <dl className="owner-math">
       <div>
-        <dt>SPOT</dt>
+        <dt>RENDER COST</dt>
         <dd>{formatUsdRange(api.estimate.costUsdLow, api.estimate.costUsd)}</dd>
       </div>
       <div>
@@ -349,10 +394,10 @@ function OwnerMath({ api }: { api: EditorController }) {
       </div>
       <div>
         <dt>RETURN</dt>
-        <dd>{freeNow ? "Spot cost, no revenue" : `${formatMultiple(lowReturn)}–${formatMultiple(highReturn)}`}</dd>
+        <dd>{freeNow ? "No revenue" : `${formatMultiple(lowReturn)}–${formatMultiple(highReturn)}`}</dd>
       </div>
       <p>
-        Starter rate is $9 / 50 credits. Catalog spot for this band is {formatUsd(api.quote.spotLowUsd)}–
+        Starter rate is $9 / 50 credits. Estimated cost is {formatUsd(api.quote.spotLowUsd)}–
         {formatUsd(api.quote.spotHighUsd)}.
       </p>
     </dl>

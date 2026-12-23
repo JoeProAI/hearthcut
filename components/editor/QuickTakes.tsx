@@ -39,7 +39,7 @@ export function QuickTakes({ api }: { api: EditorController }) {
       {source && createPortal(
         <dialog className="takes-room" aria-label="Six Takes" ref={el => { if (el && !el.open) el.showModal(); }}
           onClose={() => setSource(null)}>
-          <Board initialFile={source === "demo" ? undefined : source}
+          <Board practice={api.practice} initialFile={source === "demo" ? undefined : source}
             onExit={() => setSource(null)}
             transferLabel={api.demo ? "Replace sample with cut" : "Append cut to timeline"}
             transfer={async (file, beats) => {

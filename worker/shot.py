@@ -280,6 +280,22 @@ def watermark(job):
     return ["-vf", "drawtext=text=studio.dollargif.com:x=w-tw-24:y=h-th-24:fontsize=26:fontcolor=white:box=1:boxcolor=black@0.65"] if job["mark"] else []
 
 
+def fits_direction(tokenizer, text, limit):
+    # Match LTXGemmaTokenizer's leading BOS, but inspect the untruncated input.
+    ids = tokenizer(text.strip(), padding=False, truncation=False)["input_ids"]
+    return len(ids) + int(not ids or ids[0] != tokenizer.bos_token_id) <= limit
+
+
+def check_direction():
+    from ltx_core.text_encoders.gemma.gemma_assets import (
+        GemmaAssets, TOKENIZER_MAX_LENGTH, build_gemma_hf_tokenizer,
+    )
+    assets = GemmaAssets.load(WEIGHT_ROOT / (WEIGHTS["text-encoder"] + ".safetensors"))
+    tokenizer = build_gemma_hf_tokenizer(assets)
+    if not fits_direction(tokenizer, sys.stdin.read(), TOKENIZER_MAX_LENGTH):
+        sys.exit(42)
+
+
 def main(job):
     if job["action"] == "TextImage":
         return generate_image(job)
@@ -287,6 +303,14 @@ def main(job):
     if job["resume"]:
         urllib.request.urlretrieve(job["resume"], "pass.mp4")
     else:
+        if job["action"] in ("Retake", "Extend", "Bridge", "TextVideo", "ImageVideo"):
+            # Only the model environment has the exact embedded Gemma vocabulary.
+            check = subprocess.run(["/opt/ltx/.venv/bin/python", __file__, "--check-direction"],
+                                   input=job["prompt"], text=True)
+            if check.returncode == 42:
+                Path("output/result.json").write_text('{"error":"LTX_PROMPT_TOO_LONG"}')
+                return
+            check.check_returncode()
         for i, source in enumerate(job["inputs"]):
             urllib.request.urlretrieve(source["url"], f"input{i}")
         progress(job, "Running model")
@@ -308,4 +332,7 @@ def main(job):
 
 
 if __name__ == "__main__":
-    main(json.loads(Path(sys.argv[1]).read_text()))
+    if sys.argv[1] == "--check-direction":
+        check_direction()
+    else:
+        main(json.loads(Path(sys.argv[1]).read_text()))

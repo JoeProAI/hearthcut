@@ -1,3 +1,5 @@
+import type { ClipEffects } from "./timeline";
+
 export const STAGE_IDS = [
   "ltx-2.5",
   "comfy-v2v",
@@ -24,7 +26,7 @@ export interface Grade {
   sharpen: number;
 }
 
-export interface ManifestClip {
+export interface ManifestClip extends Partial<ClipEffects> {
   id: string;
   name: string;
   track: TrackId;

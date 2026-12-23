@@ -1,4 +1,6 @@
 "use client";
+import { DirectionField } from "./DirectionField";
+import { directionError } from "@/lib/shot-direction";
 import { useEffect, useState } from "react";
 import { Download, Pause, Play, CheckCircle2 } from "lucide-react";
 import type { EditorController } from "./use-editor";
@@ -110,7 +112,7 @@ export function Create({
     [result],
   );
   async function submit() {
-    if (busy || !prompt.trim() || !available || !enough || !info.signedIn)
+    if (busy || !!directionError(prompt) || !available || !enough || !info.signedIn)
       return;
     lock(true);
     say("");
@@ -144,7 +146,7 @@ export function Create({
         hd: false,
         seconds: still ? 1 : 5,
         comfy: still,
-        prompt: prompt.trim(),
+        prompt,
         sources,
         expected,
         ownerQuote: owner,
@@ -176,24 +178,16 @@ export function Create({
       <div>
         <div className="eyebrow">
           {still
-            ? "ComfyUI · SDXL · 1024 × 1024"
+            ? "SDXL · 1024 × 1024"
             : "LTX 2.5 · 5 seconds · 720p"}
         </div>
         <h1>{still ? "Create an image" : "Create a video"}</h1>
-        <label>
-          Describe {still ? "your picture" : "the scene and motion"}
-          <textarea
-            value={prompt}
-            onChange={(e) => describe(e.target.value)}
-            disabled={busy}
-            maxLength={2000}
-            placeholder={
-              still
-                ? "An orange surfboard on an empty beach at sunrise"
-                : "A wave curls over a surfer as the camera glides alongside"
-            }
-          />
-        </label>
+        <DirectionField
+          label={still ? "Describe your picture" : "Describe the scene and motion"}
+          value={prompt} onChange={describe} disabled={busy} ltx={!still}
+          placeholder={still ? "An orange surfboard on an empty beach at sunrise" :
+            "A wave curls over a surfer as the camera glides alongside"}
+        />
         {!still &&
           (reference ? (
             <button disabled={busy} onClick={() => setReference(null)}>
@@ -274,7 +268,7 @@ export function Create({
         ) : (
           <button
             className="renderNow"
-            disabled={busy || !enough || !prompt.trim()}
+            disabled={busy || !enough || !!directionError(prompt)}
             onClick={submit}
           >
             {busy

@@ -1,4 +1,5 @@
 import test from "node:test";
+import { SHOT_DIRECTION_LIMIT } from "../lib/shot-direction";
 import assert from "node:assert/strict";
 
 test("Launch Crew Muse requests settle according to the selected billing mode", async (t) => {
@@ -31,15 +32,22 @@ test("Launch Crew Muse requests settle according to the selected billing mode", 
     });
   }
   const { POST } = await import("../app/api/muse/route");
-  const render = (isSample: boolean, credits: number, count = 5) =>
+  const render = (isSample: boolean, credits: number, count = 5, prompt = "Ocean waves") =>
     POST(new Request("https://studio.test/api/muse", {
       method: "POST", headers: { origin: "https://studio.test" },
       body: JSON.stringify({
-        hosted: true, kind: "video", prompt: "Ocean waves", ratio: "16:9",
+        hosted: true, kind: "video", prompt, ratio: "16:9",
         count, units: count, sample: isSample, credits,
       }),
     }));
 
+  const long = "a".repeat(SHOT_DIRECTION_LIMIT);
+  const overflow = await render(false, 5, 5, long + "a");
+  assert.equal(overflow.status, 400);
+  assert.match((await overflow.json()).error, /16,000/);
+  assert.equal(submit.mock.callCount(), 0);
+  assert.equal(paid.mock.callCount(), 0);
+  assert.equal(sample.mock.callCount(), 0);
   assert.equal((await render(false, 5)).status, 200);
   assert.equal(paid.mock.callCount(), 1);
   assert.equal(paid.mock.calls[0].arguments[3], 5);
@@ -55,4 +63,7 @@ test("Launch Crew Muse requests settle according to the selected billing mode", 
   assert.equal(sample.mock.callCount(), 1);
   assert.equal(paid.mock.callCount(), 1);
   assert.equal(submit.mock.callCount(), 2);
+  assert.equal((await render(true, 0, 5, long)).status, 200);
+  assert.equal(submit.mock.callCount(), 3);
+  assert.equal(JSON.parse(String(submit.mock.calls[2].arguments[1]?.body)).prompt, long);
 });

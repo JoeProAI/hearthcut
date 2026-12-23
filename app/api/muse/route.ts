@@ -1,3 +1,4 @@
+import { directionError } from "@/lib/shot-direction";
 import { allowedSample } from "@/lib/invites";
 import { ipKey } from "@/lib/crew";
 import { reserveSample, crewStatus } from "@/lib/billing-store";
@@ -66,6 +67,8 @@ export async function POST(r: Request) {
       [...videos, ...(previous ? [previous] : [])].some((n) => !/[.](mp4|mov)$/.test(n))
     )
       return fail("Check your inputs.");
+    const problem = directionError(prompt);
+    if (problem) return fail(problem);
     const isSample = b.sample === true;
     if (isSample && (!crew || !allowedSample(kind, count,
         images.length + videos.length + audios.length + (previous ? 1 : 0))))

@@ -37,7 +37,7 @@ export function Plans({ ready, signedIn, sandbox }: { ready: boolean; signedIn: 
       <p>
         Edit and export in your browser for free. No account needed. Verify your email for a one time
         allowance of 10 Studio images and 2 five second videos.
-        {!ready && " Studio generation is waiting for GPU setup."}
+        {!ready && " Studio generation is currently unavailable."}
       </p>
       <div className="planGrid">
         {order.map((id) => {

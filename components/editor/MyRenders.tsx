@@ -39,7 +39,7 @@ export function MyRenders() {
       {error ? (
         <p>Could not refresh your renders. Reload to try again.</p>
       ) : !files.length ? (
-        <p>Your latest 20 GPU renders will appear here.</p>
+        <p>Your latest 20 renders will appear here.</p>
       ) : (
         files.map((file) => (
           <div key={file.id}>
@@ -51,7 +51,7 @@ export function MyRenders() {
                 Open file ↗
               </a>
             ) : (
-              <span>{file.stage === "Failed" ? "Failed · Check balance" : "In progress"}</span>
+              <span>{file.stage === "Failed" ? file.error || "Failed · Check balance" : "In progress"}</span>
             )}
           </div>
         ))

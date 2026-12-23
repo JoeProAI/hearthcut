@@ -1,4 +1,6 @@
 "use client";
+import { DirectionField } from "./DirectionField";
+import { directionError } from "@/lib/shot-direction";
 import Image from "next/image";
 import { Repeat2, MoveRight, Blend, Waves, Maximize2, Zap, Ticket, Clapperboard } from "lucide-react";
 import { useEffect, useState, useRef } from "react";
@@ -172,11 +174,14 @@ export function ShotPanel({
       setMeta(true);
       configure((previous) => ({ ...previous, signedIn: false, owner: false, hosted: false }));
       fetch("/api/session", { cache: "no-store" })
-        .then((r) => r.json())
+        .then((r) => {
+          if (!r.ok) throw Error();
+          return r.json();
+        })
         .then((data) => {
           if (current === version) { configure(data); if (!data.hosted) pro(false); else if (!personalKey) pro(true); }
         })
-        .catch(() => {});
+        .catch(() => { if (current === version) say("Could not check Studio access. Reload to try again."); });
     };
     refresh();
     window.addEventListener("studio-auth", refresh);
@@ -229,7 +234,7 @@ export function ShotPanel({
         invalid = meta ? "Enter a Meta developer key for Muse." : "Use an OpenRouter key starting with sk-or-.";
       else if (!hosted && selected.some((r) => r.kind !== "images") && !api.creditView)
         invalid = "Sign in to upload audio or video references.";
-    } else if (comfy && !config.comfy) invalid = "ComfyUI is in preview. GPU rendering is off.";
+    } else if (comfy && !config.comfy) invalid = "Smoothing and upscaling are in preview. Rendering is unavailable.";
     else if (action === "FlashVSR" && !config.flashVsr) invalid = "FlashVSR is unavailable.";
     else if (!target || !api.assetFor(target.assetId)?.url) invalid = "Select an imported shot.";
     else if (action === "Bridge" && (!next || !api.assetFor(next.assetId)?.url))
@@ -240,7 +245,7 @@ export function ShotPanel({
     else if (!owner && !paid && api.creditView!.starterCredits < spec.quote.credits)
       invalid = "Shot edits require separate credits. Your welcome generations are unchanged.";
     else if (!owner && paid && api.creditView!.credits < spec.quote.credits) invalid = "Not enough paid credits.";
-    else if (!comfy && !config.shots) invalid = "Spot launches await approval.";
+    else if (!comfy && !config.shots) invalid = "Shot editing is unavailable right now.";
   } catch (e) {
     invalid = (e as Error).message;
   }
@@ -271,7 +276,7 @@ export function ShotPanel({
     }
   }
   async function run() {
-    if (invalid || busy) return;
+    if (invalid || busy || (!finish && directionError(prompt))) return;
     const controller = new AbortController();
     pending.current = controller;
     release();
@@ -291,11 +296,11 @@ export function ShotPanel({
             };
           }),
         );
-        say("Rendering on spot…");
+        say("Rendering your shot…");
         result = await waitForRender(await post("shot", {
             comfy,
             action,
-            prompt,
+            prompt: finish ? "" : prompt,
             hd,
             seconds: finish ? duration : seconds,
             sources,
@@ -403,7 +408,7 @@ export function ShotPanel({
           {config.watermark === false
             ? "Free exports stay clean during early testing."
             : config.watermark
-              ? "Free GPU shots carry a watermark."
+              ? "Free shots carry a watermark."
               : ""}
           {config.refill ? " Starter balances below 2 refill to 2 daily at midnight UTC." : ""}
         </small>
@@ -485,7 +490,7 @@ export function ShotPanel({
           <button onClick={() => select("comfy")}>
             <Waves />
             <span>
-              ComfyUI workflows
+              Smooth and upscale
               <small>
                 {config.comfy ? "Smooth or upscale · From 1 credit" : "Explore Smooth and Upscale · Preview"}
               </small>
@@ -528,7 +533,7 @@ export function ShotPanel({
             }}
           >
             <option value="ltx">Edit shot · LTX 2.5</option>
-            <option value="comfy">ComfyUI workflows</option>
+            <option value="comfy">Smooth and upscale</option>
             <option value="video">Muse Video 2</option>
             <option value="image">Muse Image 2</option>
           </select>
@@ -730,27 +735,11 @@ export function ShotPanel({
         )}
         {!finish && (
           <>
-            <div className="direction">
-              {image ? "Describe your image" : "Shot direction"}{" "}
-              <button
-                className="example"
-                type="button"
-                onClick={() =>
-                  describe(
-                    image
-                      ? "A red sailboat crossing a silver lake in fog, wide film still"
-                      : "Follow a red sailboat across a misty lake. Slow dolly in, gentle waves and distant gulls.",
-                  )
-                }
-              >
-                Use example
-              </button>
-            </div>
-            <textarea
-              aria-label="Shot direction"
-              value={prompt}
-              maxLength={4000}
-              onChange={(e) => describe(e.target.value)}
+            <DirectionField
+              label={image ? "Describe your image" : "Shot direction"}
+              value={prompt} onChange={describe} ltx={local}
+              example={image ? "A red sailboat crossing a silver lake in fog, wide film still" :
+                "Follow a red sailboat across a misty lake. Slow dolly in, gentle waves and distant gulls."}
               placeholder={image ? "Subject, setting and style…" : "Describe the motion, light and sound…"}
             />
             <div className="specs">
@@ -867,14 +856,14 @@ export function ShotPanel({
         </output>
         <button
           className="btn btn-cyan"
-          disabled={!!invalid || (!finish && !prompt.trim()) || !!api.busy}
+          disabled={!!invalid || (!finish && !!directionError(prompt)) || !!api.busy}
           onClick={() => void run()}
         >
           <Clapperboard size={17} />
           {!local && hosted && !config.hosted
             ? "Studio generation offline"
             : comfy && !config.comfy
-              ? "GPU rendering off"
+              ? "Rendering unavailable"
               : local
                 ? finish
                   ? "Run " + action
@@ -884,10 +873,8 @@ export function ShotPanel({
                   : "Generate video"}
         </button>
       </fieldset>
-      {(message ||
-        (invalid && invalid !== "Studio generation unavailable." && (api.creditView || !local || comfy))) && (
-        <small role="status">{message || invalid}</small>
-      )}
+      {message && <small role="status">{message}</small>}
+      {!busy && invalid && <small role="status">{invalid}</small>}
       {urls.map((url, i) => (
         <div className="result" key={url}>
           {image && <Image unoptimized width={480} height={270} src={url} alt={"Keyframe " + (i + 1)} />}

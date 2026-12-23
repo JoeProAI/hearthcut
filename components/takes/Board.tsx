@@ -1,4 +1,5 @@
 "use client";
+import { PRACTICE_SHOTS } from "@/lib/practice";
 import { useEffect, useRef, useState } from "react";
 import {
   Upload,
@@ -92,7 +93,8 @@ function Tile({
   }, [f, look, index, plan, active, offset]);
   return <canvas aria-label={plan.name + " preview"} ref={ref} />;
 }
-export default function Board({ initialChoice, initialFrames, initialFile, onExit, exitLabel = "Editor", transferLabel, transfer }: {
+export default function Board({ practice, initialChoice, initialFrames, initialFile, onExit, exitLabel = "Editor", transferLabel, transfer }: {
+  practice?: boolean;
   initialChoice?: number;
   initialFrames?: Frame[];
   initialFile?: File;
@@ -168,9 +170,9 @@ export default function Board({ initialChoice, initialFrames, initialFile, onExi
     try {
       const isDemo = !file;
       if (!file && !cached) {
-        const response = await fetch("/reel/pacific-drift-12.mp4");
+        const response = await fetch(practice ? PRACTICE_SHOTS[2].url : "/reel/pacific-drift-12.mp4");
         if (!response.ok) throw Error("Could not load Pacific Drift. Please try again.");
-        file = new File([await response.blob()], "Pacific Drift.mp4", {type:"video/mp4"});
+        file = new File([await response.blob()], practice ? "Whitewater.webm" : "Pacific Drift.mp4", {type:practice ? "video/webm" : "video/mp4"});
       }
       let f: Frame[] = [];
       if (file) {
@@ -454,7 +456,7 @@ export default function Board({ initialChoice, initialFrames, initialFile, onExi
             </section>
             <footer>
               Local study · Drop a 2 to 30 second clip anywhere. Preview GIFs are silent.{" "}
-              {sampleMode ? "Generated with Muse Video 2." : ""}
+              {sampleMode ? practice ? "Practice footage." : "Generated with Muse Video 2." : ""}
             </footer>
           </section>
           <aside ref={panel}>

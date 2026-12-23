@@ -1,7 +1,7 @@
 .workspace,
 .studio.bay,
 .takes-entry .creator {
-  --ground: #090b10;
+  --ground: #03040a;
   --surface: #12151c;
   --raised: #1b202a;
   --rule: #282e39;
@@ -113,11 +113,11 @@
   overflow: hidden;
 }
 .workspace .project-start {
-  padding: clamp(28px, 3.8vw, 58px) 0 clamp(28px, 3.8vw, 58px) clamp(28px, 3.8vw, 58px);
+  padding: clamp(24px, 2.5vw, 40px) 0 clamp(24px, 2.5vw, 40px) clamp(28px, 3.8vw, 58px);
   z-index: 1;
 }
 .workspace .project-start h1 {
-  font: 830 clamp(60px, 6.4vw, 90px)/1.04 var(--display);
+  font: 830 clamp(52px, 5.65vw, 79px)/1.04 var(--display);
   letter-spacing: -0.035em;
   margin: 0;
 }
@@ -193,7 +193,7 @@
   content: "";
   z-index: -1;
   background:
-    linear-gradient(90deg, #10141d 0%, #10141dda 19%, transparent 62%),
+    linear-gradient(90deg, #10141d 0%, #10141de8 22%, transparent 66%),
     linear-gradient(0deg, #03070ef5, transparent 50%);
 }
 .reel-control,
@@ -291,7 +291,7 @@
 }
 .tool-deck {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 14px;
 }
 .workspace .asset-tool {
@@ -318,9 +318,6 @@
 }
 .workspace .tool-5 {
   --tint: #ffaace;
-}
-.workspace .tool-6 {
-  --tint: #9eafff;
 }
 .asset-tool svg {
   margin-bottom: 18px;
@@ -817,9 +814,6 @@
     gap: 12px;
     font-size: 11px;
   }
-  .bay .foot .makeMusic {
-    min-height: 44px;
-  }
   .bay .stripbar button,
   .bay .commands button,
   .bay .viewctl button {
@@ -873,11 +867,6 @@
   overflow: hidden;
   white-space: nowrap;
 }
-@media (min-width: 901px) {
-  .bay .foot .makeMusic {
-    margin-right: 14px;
-  }
-}
 .workspace > header .editorLink:hover,
 .workspace > header .account:hover {
   background: var(--raised);
@@ -888,18 +877,25 @@
   border-color: var(--action);
 }
 
-.workspace .project-start .directorTag {color:var(--action);font:600 12px/1.4 var(--code);letter-spacing:.12em;margin-bottom:10px}
-.workspace .project-start p {margin:10px 0 18px;max-width:460px}
-.workspace .sceneField {display:block;color:#a0eaff;font:600 13px/1.4 var(--body);padding:12px 15px;background:#080d16e8;border:1px solid #415468;border-radius:12px}
-.workspace .sceneField:focus-within {border-color:#9ceaff;box-shadow:0 0 0 2px #9ceaff33}
-.workspace .sceneField textarea {display:block;width:100%;color:#edf4ff;font:450 16px/1.44 var(--body);resize:vertical;border:0;background:transparent;outline:none;padding:0;margin:6px 0 0;min-height:110px}
+.workspace .project-start .directorTag {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--action);
+  font: var(--caption);
+  text-transform: uppercase;
+  letter-spacing: .14em;
+  margin-bottom: var(--s3);
+}
+.workspace .project-start p { margin: var(--s3) 0 var(--s2); max-width: 490px; }
+.workspace .packLine { color: var(--positive); font-size: 14px; margin-bottom: var(--s4); }
 .workspace .directMuse {display:flex;align-items:center;justify-content:center;gap:10px;margin-top:12px;width:100%;min-height:50px;color:#091119;background:var(--action);border-radius:10px;font:750 16px/1.2 var(--body)}
 .workspace .directMuse:hover {background:#caf5ff}
 .workspace .sceneCost {color:#c4d1df;font:500 14px/1.45 var(--body);margin:10px 0 19px}
 .workspace .project-actions button:first-child {background:transparent;color:#eaf6ff;border-color:#465566}
-.workspace .project-actions button:first-child:hover {color:#071119}
+.workspace .project-actions button:first-child:hover {color:var(--action); background:var(--raised)}
 .workspace .project-start > small {margin-top:12px}
-.workspace .reel-preview video { background: center / cover url("/reel/pacific-drift-poster.jpg"); }
+
 @media(max-width:880px){
  .workspace .premiere .project-start {grid-row:2}
  .workspace .premiere .reel-preview {grid-row:1}
@@ -913,4 +909,121 @@
  .workspace .reel-name small{letter-spacing:.06em}
  .workspace .reel-control .previewToggle{flex:0 0 42px}
  .workspace .reel-control .try-reel{font-size:13px;padding:0 7px}
+}
+
+.directionField {
+  min-width: 0;
+  padding: var(--s2) var(--s3);
+  border: 1px solid #415468;
+  background: #080d16ed;
+  border-radius: var(--r2);
+}
+.directionField:focus-within { border-color: var(--action); }
+.directionField:has([aria-invalid="true"]) { border-color: var(--danger); }
+.directionTools, .directionNote {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+}
+.directionTools { flex-wrap: wrap; }
+.directionTools label, .creation .directionTools label {
+  color: var(--bright);
+  margin: 0 auto 0 0;
+  font: 650 14px/1.3 var(--body);
+}
+.directionField .directionTools button, .studio .shots .directionTools button:not(.btn) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  color: var(--action);
+  font: 600 13px var(--body);
+  border: 0;
+  background: none;
+  padding: 0;
+  min-height: 30px;
+}
+.directionTools button:hover { text-decoration: underline; }
+.directionField textarea, .bay .shots .directionField textarea, .creation .directionField textarea {
+  display: block;
+  width: 100%;
+  background: transparent;
+  color: var(--bright);
+  font: var(--copy);
+  line-height: 1.45;
+  resize: vertical;
+  height: auto;
+  max-height: 62dvh;
+  min-height: 7em;
+  margin: var(--s1) 0;
+  border: none;
+  padding: 0;
+  outline: none;
+}
+.directionNote { font: var(--caption); color: var(--soft); flex-wrap: wrap; }
+.directionNote span:nth-child(2) { margin-left: auto; }
+.directionNote [role="alert"] { color: var(--danger); width: 100%; font: 600 14px/1.4 var(--body); }
+.workspace .songEntry {
+  width: 100%;
+  padding: var(--s4) var(--s5);
+  margin-top: var(--s4);
+  border-radius: var(--r2);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  color: var(--positive);
+  text-align: left;
+  gap: var(--s4);
+}
+.songEntry span { flex: 1; }
+.songEntry strong { display: block; color: var(--bright); font: 680 20px/1.4 var(--body); }
+.songEntry small { color: var(--soft); font-size: 15px; }
+.workspace .songEntry:hover { background: var(--raised); border-color: var(--positive); }
+.bay .clipEffects {
+  display: grid;
+  gap: var(--s2);
+  border-block: 1px solid var(--rule);
+  margin: var(--s3) 0;
+  padding: var(--s3) 0;
+}
+.effectChoice {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr;
+  align-items: center;
+  font: 600 14px var(--body);
+}
+.effectChoice select {
+  min-width: 0;
+  background: var(--raised);
+  color: var(--bright);
+  border: 1px solid var(--rule);
+  padding: var(--s2);
+  border-radius: var(--r1);
+  font: 500 14px var(--body);
+}
+.effectChoice select:hover { border-color: var(--action); }
+.clipEffects small { color: var(--soft); font: 500 13px/1.4 var(--body); }
+.textureControls { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--s4); }
+.bay .slider { letter-spacing: .01em; font: 600 13px var(--body); }
+.bay .slider input { min-width: 0; margin-inline: 0; }
+.bay .clipEffects .slider { margin-top: 0; }
+.bay .transitionBadge, .bay .monitorTransition {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  border-radius: 3px;
+  background: var(--action);
+  color: var(--ground);
+  padding: 3px 5px;
+  font: 700 11px/1 var(--body);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.bay .transitionBadge { position: absolute; top: 3px; left: 8px; z-index: 1; }
+.bay .monitorTransition { font: var(--caption); }
+.bay .inspector summary { color: var(--action); cursor: pointer; padding-block: var(--s2); }
+@media (max-width: 900px) {
+  .directionField .directionTools button, .studio .shots .directionTools button:not(.btn),
+  .effectChoice select, .clipEffects input[type="range"] { min-height: 44px; }
+  .workspace .songEntry { padding: var(--s4); gap: var(--s3); }
+  .workspace .songEntry small { display: block; font-size: 14px; }
 }

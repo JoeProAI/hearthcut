@@ -1,10 +1,12 @@
 "use client";
 
+import { TRANSITIONS, transitionAt } from "@/lib/timeline";
 import { Compare } from "./Compare";
 import { Scan, Columns2 } from "lucide-react";
 import type { EditorController } from "./use-editor";
 
 export function Monitor({ api }: { api: EditorController }) {
+  const mix = transitionAt(api.videoClips, api.time);
   const empty = api.videoClips.length === 0;
   const span = Math.max(api.programDuration, 1);
   return (
@@ -12,6 +14,7 @@ export function Monitor({ api }: { api: EditorController }) {
       <div className="crt-bar">
         <span className={`lamp ${api.playing ? "is-live" : ""}`} />
 
+        {mix && <span className="monitorTransition">{TRANSITIONS[mix.incoming.transitionIn]}</span>}
         <button className="mini" aria-pressed={api.guides} onClick={() => api.setGuides(!api.guides)}>
           <Scan size={15} /> Guides
         </button>
@@ -50,7 +53,7 @@ export function Monitor({ api }: { api: EditorController }) {
           <div className="empty-monitor">
             <p className="brand-kicker">DOLLARGIF STUDIO / SCREEN 01</p>
             <strong>Cut the scene.</strong>
-            <p>Bring a shot into the bay, or try the demo reel.</p>
+            <p>Import a clip or try the demo reel.</p>
             <button className="btn btn-cyan" onClick={() => api.fileRef.current?.click()}>
               Import footage
             </button>

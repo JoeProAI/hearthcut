@@ -7,7 +7,7 @@ import type { EditorController } from "./use-editor";
 const ROLES: { role: Exclude<ModelRole, "ic-lora">; label: string }[] = [
   { role: "generator", label: "GENERATOR" },
   { role: "vfx", label: "VFX" },
-  { role: "interp", label: "INTERP" },
+  { role: "interp", label: "Motion smoothing" },
   { role: "upscale", label: "UPSCALE" },
   { role: "matte", label: "MATTE" },
   { role: "foley", label: "FOLEY" },
@@ -16,14 +16,14 @@ const ROLES: { role: Exclude<ModelRole, "ic-lora">; label: string }[] = [
 export function ModelPicker({ api }: { api: EditorController }) {
   const ltx = api.modelPicks.generator === "ltx-2.5" || api.modelPicks.upscale === "ltx-ic-2x" || api.modelPicks.icLoras.length > 0;
   return (
-    <section className="model-stack" aria-label="Commercial model stack">
+    <section className="model-stack" aria-label="Render models">
       <header className="panel-title">
-        <span>MODEL STACK</span>
+        <span>Render models</span>
         <span>DEC 2026</span>
       </header>
       {ltx ? (
         <p className="gated-note">
-          Lightricks/LTX-2.5 and its IC-LoRAs are gated. Accept the LTX-2.x Community License on each Hugging Face card before a sandbox can download the weights. HearthCut is a general editor, not an LTX product.
+          Lightricks/LTX-2.5 and its IC-LoRAs are gated. Accept the LTX-2.x Community License on each Hugging Face card before using these models. DollarGIF Studio is independent of Lightricks.
         </p>
       ) : null}
       {ROLES.map(({ role, label }) => (
@@ -42,11 +42,11 @@ export function ModelPicker({ api }: { api: EditorController }) {
                 <span>
                   <strong>
                     {model.name}
-                    {model.gated ? " · GATED" : ""}
+                    {model.gated ? " · License required" : ""}
                   </strong>
                   <em>{model.hfId}</em>
                   <small>
-                    {model.license} · {model.vramNotes}
+                    {model.license}
                   </small>
                 </span>
               </label>
@@ -64,7 +64,7 @@ export function ModelPicker({ api }: { api: EditorController }) {
               onChange={() => api.toggleIcLora(model.id)}
             />
             <span>
-              <strong>{model.name} · GATED</strong>
+              <strong>{model.name} · License required</strong>
               <em>{model.hfId}</em>
               <small>{model.license}</small>
             </span>

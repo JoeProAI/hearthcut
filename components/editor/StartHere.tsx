@@ -1,4 +1,7 @@
 "use client";
+import { DirectionField } from "./DirectionField";
+import { directionError } from "@/lib/shot-direction";
+import { PRACTICE_SHOTS } from "@/lib/practice";
 import { Plans } from "./Plans";
 import { MyRenders } from "./MyRenders";
 import { ReelPreview } from "./ReelPreview";
@@ -12,14 +15,13 @@ import {
   Check,
   Film,
   Clapperboard,
-  AudioLines,
   Repeat2,
   Captions,
   Smartphone,
   Disc3,
   Image as Photo,
   Upload,
-  WandSparkles,
+  Layers,
   Ticket,
 } from "lucide-react";
 import dynamic from "next/dynamic";
@@ -39,7 +41,7 @@ export function StartHere({
   api: EditorController;
   enter: (mode: "editor" | "music" | "key" | "keyImage" | "image" | "video" | "ltx" | "export" | "song", prompt?: string) => void;
 }) {
-  const [scene, setScene] = useState("At water level, glide inside a curling turquoise wave. Sunset pours through the lip like amber glass. The camera slips out into open ocean as spray hits the lens. One continuous shot, natural surf, no music.");
+  const [scene, setScene] = useState("Glide through a curling turquoise wave at sunset. Amber light shines through the water. Spray hits the lens as we emerge. One shot, natural surf, no music.");
   const [generator, reveal] = useState(false);
   const [day, setDay] = useState(0);
   useEffect(() => {
@@ -74,7 +76,7 @@ export function StartHere({
       setInviteMessage("");
       window.dispatchEvent(new Event("studio-auth"));
       void api.refreshCredits();
-      if (scene.trim()) enter("video", scene.trim());
+      if (!directionError(scene)) enter("video", scene);
     } catch { setInviteMessage("Could not confirm your samples. Check your account before retrying."); }
     finally { setClaiming(false); }
   }
@@ -88,8 +90,8 @@ export function StartHere({
     watermark: false,
     sandboxPlans: false,
     openCrew: false,
-    crew: null as null | { video: boolean; image: boolean; music: boolean },
-    music: false,
+    crew: null as null | { video: boolean; image: boolean },
+    paidHosted: false,
     hosted: false,
     owner: false,
   });
@@ -100,9 +102,12 @@ export function StartHere({
   useEffect(() => {
     const refresh = () =>
       fetch("/api/session", { cache: "no-store" })
-        .then((r) => r.json())
+        .then((r) => {
+          if (!r.ok) throw Error();
+          return r.json();
+        })
         .then(setInfo)
-        .catch(() => {});
+        .catch(() => warn("Could not check Studio access. Reload to check your credit options."));
     void refresh();
     window.addEventListener("studio-auth", refresh);
     return () => window.removeEventListener("studio-auth", refresh);
@@ -119,7 +124,7 @@ export function StartHere({
     setExample(selected === undefined ? undefined : { index: selected });
     setClip(file);
   }
-  const studioVideo = info.hosted && (!info.crew || info.crew.video);
+  const studioVideo = info.hosted && (info.paidHosted || !info.crew || info.crew.video);
   const canJoin = (info.openCrew || !!invite) && !info.owner && !info.crew;
   function generate() {
     const expanded = generator;
@@ -130,15 +135,16 @@ export function StartHere({
         aria-controls={expanded ? "creation-options" : undefined}
         onClick={() => reveal(!expanded)}
       >
-        <WandSparkles size={17} /> More AI tools
+        <Layers size={17} /> More tools
       </button>
     );
   }
   function options() {
     if (!generator) return null;
     return (
-      <div id="creation-options" className="creationOptions" role="group" aria-label="Generate with AI">
+      <div id="creation-options" className="creationOptions" role="group" aria-label="Other ways to create">
         {(["image", "video"] as const).map((kind) => {
+          if (kind === "video" && !info.createVideo) return null;
           const image = kind === "image";
           const ready = image ? info.createImage : info.createVideo;
           const cost = ready
@@ -164,7 +170,7 @@ export function StartHere({
               }}
             >
               <span>
-                {image ? "Generate an image" : "Generate a video"}
+                {image ? "Generate an image" : "Create with LTX 2.5"}
                 <small>{cost}</small>
               </span>
               <ArrowRight size={16} />
@@ -178,6 +184,7 @@ export function StartHere({
     return (
       <div className="takes-entry" onKeyDown={(e) => e.stopPropagation()}>
         <Board
+          practice={api.practice}
           initialChoice={example?.index}
           initialFrames={example?.frames}
           initialFile={clip === "sample" ? undefined : clip}
@@ -209,7 +216,7 @@ export function StartHere({
             dollar<i>gif</i>
             <span>STUDIO</span>
           </a>
-          <a href="#plans">{info.createImage && info.createVideo ? "Plans" : "Free tools"}</a>
+          <a href={info.createImage && info.createVideo ? "#plans" : mode === "edit" ? "#free-tools" : "#plans"}>{info.createImage && info.createVideo ? "Plans" : "Free tools"}</a>
           <a href="/docs" target="_blank" rel="noreferrer">
             <BookOpen size={17} /> Guides
           </a>
@@ -223,28 +230,15 @@ export function StartHere({
       </header>
 
       <div className="walletLine">
-        {info.signedIn && api.creditView && (
+        {info.signedIn && api.creditView && (info.hosted || info.createImage || info.createVideo) && (
           <span>
-            {info.owner
-              ? "Owner access"
-              : (api.creditView.allowance?.images ?? 0) +
-                " images · " +
-                (api.creditView.allowance?.videos ?? 0) +
-                " videos left"}
+            {info.owner ? "Owner access" : info.hosted ? `${api.creditView.credits} paid credits` :
+              `${api.creditView.allowance?.images ?? 0} images · ${api.creditView.allowance?.videos ?? 0} videos left`}
           </span>
         )}
       </div>
       <main id="tools">
 
-        {info.crew && <section className="earlyCrew">
-          <div><strong>Launch Crew · Your samples</strong>
-            <p>{info.crew.video ? "One 5 second video" : "Video used"} · {info.crew.image ? "One image" : "Image used"}</p>
-            <p>For longer shots, references or more Muse renders, use a personal key. Your provider bills you.</p>
-          </div>
-          <button onClick={() => enter(info.hosted && info.crew?.video ? "video" : "key")}>Muse Video 2 · {info.hosted && info.crew.video ? "5s free" : "Your key"}</button>
-          <button onClick={() => enter(info.hosted && info.crew?.image ? "image" : "keyImage")}>Muse Image 2 · {info.hosted && info.crew.image ? "1 free" : "Your key"}</button>
-          {info.music && <button onClick={() => enter("music")}>Make music</button>}
-        </section>}
         {mode !== "edit" && (
           <nav className="startModes" aria-label="What do you want to do?">
             {(["edit", "video", "image"] as const).map(
@@ -284,19 +278,18 @@ export function StartHere({
         ) : (
           <section className="premiere">
             <div className="project-start">
-              <div className="directorTag">PACIFIC DRIFT · 4 SHOTS · 12 SEC</div>
-              <h1>Muse Video 2</h1>
-              <p>Edit the four shots in Pacific Drift or describe your own 5 second scene.</p>
-              <label className="sceneField">Shot direction
-                <textarea value={scene} maxLength={4000} rows={4} onChange={event => setScene(event.target.value)}
-                  placeholder="Describe the subject, camera movement and sound…" />
-              </label>
-              <button className="directMuse" disabled={busy || claiming || !scene.trim()}
-                onClick={() => canJoin ? void join() : enter(studioVideo ? "video" : "key", scene.trim())}>
+              <div className="directorTag"><Clapperboard size={17} /> Muse Video 2</div>
+              <h1>Direct your shot.</h1>
+              <p>Generate cinematic shots with Muse Video 2. Trim clips, add transitions, film looks and captions, then export 16:9, 9:16 or GIF in your browser.</p>
+              <div className="packLine">Pay-as-you-go credit packs. No subscription required.</div>
+              <DirectionField label="Shot direction" value={scene} onChange={setScene} disabled={claiming}
+                placeholder="Describe the subject, camera movement and sound…" />
+              <button className="directMuse" disabled={busy || claiming || !!directionError(scene)}
+                onClick={() => canJoin ? void join() : enter(studioVideo ? "video" : "key", scene)}>
                 {canJoin ? claiming ? "Claiming…" : info.signedIn ? "Claim my free Muse shot" : "Sign in for a free Muse shot" : "Continue to Muse Video 2"} <ArrowRight size={18} />
               </button>
-              <div className="sceneCost">{canJoin ? "Get 5 seconds of video and one image per verified account while the launch budget lasts. No card." : studioVideo ? info.owner ? "Owner access" : info.crew ? "One free sample · Review before generating" : "Review the credit cost before generating" : "Use your Meta or OpenRouter key. Your provider bills you."}</div>
-              {canJoin && <button className="useKey" onClick={() => enter("key", scene.trim())}>Use my Meta or OpenRouter key instead</button>}
+              <div className="sceneCost">{canJoin ? "Get 5 seconds of video and one image per verified account while the launch budget lasts. No card." : studioVideo ? info.owner ? "Owner access" : info.crew?.video ? "One free sample · Review before generating" : "Review the credit cost before generating" : "This session needs a Meta or OpenRouter key. Your provider bills you."}</div>
+              {canJoin && <button className="useKey" disabled={claiming || !!directionError(scene)} onClick={() => enter("key", scene)}>Use my Meta or OpenRouter key instead</button>}
               {inviteMessage && <p role="status">{inviteMessage}</p>}
               <input
                 hidden
@@ -320,7 +313,6 @@ export function StartHere({
                   Upload video
                 </button>
                 {generate()}
-
               </div>
               {options()}
               <small>
@@ -329,7 +321,7 @@ export function StartHere({
               </small>
               {error && <p role="alert">{error}</p>}
             </div>
-            <ReelPreview
+            <ReelPreview practice={api.practice}
               open={() => {
                 enter("editor");
               }}
@@ -338,7 +330,22 @@ export function StartHere({
         )}
         {mode === "edit" && (
           <>
-            <section className="bench" aria-label="Quick tools">
+            {info.crew && <section className="earlyCrew">
+              <div><strong>Launch Crew · Your samples</strong>
+                <p>{info.crew.video ? "One 5 second video" : "Video used"} · {info.crew.image ? "One image" : "Image used"}</p>
+                <p>Choose a personal key for longer shots or references. Your provider bills you.</p>
+              </div>
+              <button onClick={() => enter(info.hosted && info.crew?.video ? "video" : "key")}>Muse Video 2 · {info.hosted && info.crew.video ? "5s free" : "Your key"}</button>
+              <button onClick={() => enter(info.hosted && info.crew?.image ? "image" : "keyImage")}>Muse Image 2 · {info.hosted && info.crew.image ? "1 free" : "Your key"}</button>
+            </section>}
+            <button className="songEntry" onClick={() => enter("song")}>
+              <Disc3 aria-hidden="true" size={34} />
+              <span><strong>Song to Video</strong>
+                <small>Start with a finished song or a Suno link. Build a storyboard cut to the beat.</small>
+              </span>
+              <ArrowRight size={21} />
+            </button>
+            <section id="free-tools" className="bench" aria-label="Quick tools">
               <div className="bench-title">
                 <h2>Edit your footage</h2>
                 <button onClick={() => enter("editor")}>
@@ -353,16 +360,12 @@ export function StartHere({
                     ["Go vertical", 3, Smartphone, "Frame for 9:16"],
                     ["Add captions", 4, Captions, "Highlight words"],
                     ["Make a cover", 5, Photo, "Save a PNG"],
-                    ["Make music", 6, AudioLines, "Score a clip"],
-                    ["Song to Video", 7, Disc3, "Cut a track to picture"],
                   ] as const
                 ).map(([label, i, Icon, hint]) => (
                   <button
                     key={i}
                     className={"asset-tool tool-" + i}
                     onClick={() => {
-                      if (i === 6) return enter("music");
-                      if (i === 7) return enter("song");
                       prefer(i);
                       picker.current?.click();
                     }}
@@ -383,7 +386,9 @@ export function StartHere({
                 setClip("sample");
               }}
             >
-              <video aria-hidden="true" playsInline muted preload="none" poster="/reel/pacific-drift-poster.jpg" src="/reel/pacific-drift-preview.mp4" />
+              <video aria-hidden="true" playsInline muted preload="metadata"
+                poster={api.practice ? undefined : "/reel/pacific-drift-poster.jpg"}
+                src={api.practice ? PRACTICE_SHOTS[2].url : "/reel/pacific-drift-preview.mp4"} />
               <span>
                 <small>DAILY CHALLENGE</small>
                 <strong>
@@ -453,16 +458,16 @@ export function StartHere({
                 )
               )}
             </article> : <article>
-              <div><Clapperboard size={19} />Generated with Muse Video 2</div>
+              <div><Clapperboard size={19} />{api.practice ? "Practice footage" : "Generated with Muse Video 2"}</div>
               <h3>Edit a wave sequence</h3>
-              <p>Make five cuts and a cover from the 12 second Muse reel. No account needed.</p>
+              <p>Try five cuts and a cover with sample footage. No account needed.</p>
               <button disabled={busy} onClick={() => { setExample(undefined); setClip("sample"); }}>
                 Try Six Takes <ArrowRight size={15} />
               </button>
             </article>}
             <article>
               <div>
-                <WandSparkles size={19} />
+                <Layers size={19} />
                 {info.owner && info.hosted
                   ? "Owner access"
                   : info.hosted

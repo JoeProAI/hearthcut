@@ -1,3 +1,5 @@
+import { directionError } from "./shot-direction";
+
 export const generationCost = {
   TextVideo: 2,
   ImageVideo: 2,
@@ -37,9 +39,7 @@ export function validCreation(body: Record<string, unknown>) {
   if (
     !isCreation(action) ||
     typeof prompt !== "string" ||
-    !prompt.trim() ||
-    prompt.length > 2000 ||
-    prompt.includes("\0") ||
+    directionError(prompt) ||
     !Array.isArray(sources) ||
     body.hd !== false ||
     body.comfy !== (action === "TextImage") ||

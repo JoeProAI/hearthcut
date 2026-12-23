@@ -2,7 +2,7 @@
 
 import { Film, AudioLines } from "lucide-react";
 import { formatTimecode } from "@/lib/format";
-import type { LaidClip } from "@/lib/timeline";
+import { TRANSITIONS, type LaidClip } from "@/lib/timeline";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { EditorController } from "./use-editor";
 
@@ -103,7 +103,7 @@ export function Timeline({ api, zoom, edit }: { edit:()=>void; api: EditorContro
       </div>
       {api.videoClips.length === 0 && api.audioClips.length === 0 ? (
         <p className="lane-empty">
-          Magnetic lanes are clear. Load the demo sequence to hear the bed and see the side fill.
+          Import a clip or load the demo to start editing.
         </p>
       ) : null}
     </div>
@@ -178,6 +178,7 @@ function ClipBlock({
   onReorder: (from: number, to: number) => void;
   onTrim: (id: string, edge: "in" | "out", value: number) => void;
 }) {
+  const transition = tone === "video" && index > 0 && clip.transitionIn !== "cut" ? TRANSITIONS[clip.transitionIn] : "";
   const width = Math.max(18, (clip.end - clip.start) * pps);
   return (
     <div
@@ -185,7 +186,7 @@ function ClipBlock({
       style={{ left: clip.start * pps, width }}
       role="button"
       tabIndex={0}
-      aria-label={"Edit " + tone + " · " + asset?.name} aria-pressed={selected} title="Tap to edit · Drag to reorder"
+      aria-label={"Edit " + tone + " · " + asset?.name + (transition ? " · " + transition : "")} aria-pressed={selected} title="Tap to edit · Drag to reorder"
       onKeyDown={(e) => {
         if (e.target===e.currentTarget && (e.key==="Enter"||e.key===" ")) { e.preventDefault(); e.stopPropagation(); onSelect(clip.id,clip.start); }
       }}
@@ -234,6 +235,14 @@ function ClipBlock({
       />
       {tone === "video" && asset?.url && (
         <Frames url={asset.url} start={clip.inPoint} end={clip.outPoint} width={width} />
+      )}
+      {transition && (
+        <span className="transitionBadge" title={transition}>
+          <svg width="14" height="12" viewBox="0 0 14 12" fill="currentColor" aria-hidden="true">
+            <path d="M0 0 7 6 0 12ZM14 0 7 6 14 12Z" />
+          </svg>
+          {width >= 116 && transition}
+        </span>
       )}
       <span className="clip-name">
         {tone === "video" ? String(index + 1).padStart(2, "0") + "   " : ""}
