@@ -1,3 +1,4 @@
+import { checkoutOrigin, stripeCheckoutBody } from "@/lib/checkout-origin";
 import { randomBytes } from "node:crypto";
 import { catalogLineItem, packById, type PackId } from "@/lib/billing";
 import { confirmTestCheckout, openTestCheckout } from "@/lib/billing-store";
@@ -36,7 +37,7 @@ async function createStripeSession(input: {
   params.set("cancel_url", input.cancelUrl);
   for (const [key, value] of Object.entries(catalogLineItem(input.packId))) params.set(key, value);
   if (input.integrationIdentifier) params.set("integration_identifier", input.integrationIdentifier);
-  const body = `${params.toString()}&success_url=${encodeURI(input.successUrl)}`;
+  const body = stripeCheckoutBody(params, input.successUrl);
   const response = await fetch("https://api.stripe.com/v1/checkout/sessions", {
     method: "POST",
     headers: {
@@ -46,7 +47,11 @@ async function createStripeSession(input: {
     },
     body,
   });
-  const payload = (await response.json()) as { id?: string; url?: string; error?: { message?: string; param?: string } };
+  const payload = (await response.json()) as {
+    id?: string;
+    url?: string;
+    error?: { message?: string; param?: string };
+  };
   return { ok: response.ok, payload };
 }
 
@@ -59,12 +64,18 @@ export async function POST(request: Request) {
   } catch {
     return NextResponse.json({ error: "Checkout body must be JSON." }, { status: 400 });
   }
-  if (!body || typeof body !== "object") return NextResponse.json({ error: "Checkout body must be an object." }, { status: 400 });
+  if (!body || typeof body !== "object")
+    return NextResponse.json({ error: "Checkout body must be an object." }, { status: 400 });
   const record = body as { packId?: unknown; confirm?: unknown; sessionId?: unknown };
   const stripeKey = process.env.STRIPE_SECRET_KEY;
+  if (stripeKey && process.env.ENABLE_STUDIO_CHECKOUT !== "true")
+    return NextResponse.json({ error: "Studio checkout is awaiting approval." }, { status: 409 });
+  if (!stripeKey && (process.env.NODE_ENV === "production" || (process.env.NEON_DATABASE_URL || process.env.DATABASE_URL) || process.env.DAYTONA_API_KEY))
+    return NextResponse.json({ error: "Simulated checkout is local only." }, { status: 409 });
 
   if (record.confirm === true) {
-    if (stripeKey) return NextResponse.json({ error: "Test checkout is off while Stripe is configured." }, { status: 409 });
+    if (stripeKey)
+      return NextResponse.json({ error: "Test checkout is off while Stripe is configured." }, { status: 409 });
     if (typeof record.sessionId !== "string" || !record.sessionId.startsWith("cs_test_")) {
       return NextResponse.json({ error: "Test checkout session is missing." }, { status: 400 });
     }
@@ -90,7 +101,8 @@ export async function POST(request: Request) {
     });
   }
 
-  const origin = originOf(request);
+  const origin = checkoutOrigin(originOf(request), stripeKey);
+  if (!origin) return NextResponse.json({ error: "Preview checkout is unavailable." }, { status: 409 });
   const base = {
     key: stripeKey,
     packId: pack.id,

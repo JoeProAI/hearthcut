@@ -7,8 +7,8 @@ import type { EditorController } from "./use-editor";
 
 const LENGTHS = [1, 2, 3, 4, 5, 6] as const;
 
-export function ExportPanel({ api }: { api: EditorController }) {
-  const [mode, setMode] = useState<"webm" | "gif">("gif");
+export function ExportPanel({ api, videoFirst = false }: { api: EditorController; videoFirst?: boolean }) {
+  const [mode, setMode] = useState<"webm" | "gif">(videoFirst ? "webm" : "gif");
   const [seconds, setSeconds] = useState<(typeof LENGTHS)[number]>(3);
   const [top, setTop] = useState("");
   const [bottom, setBottom] = useState("");
@@ -37,29 +37,60 @@ export function ExportPanel({ api }: { api: EditorController }) {
   return (
     <section className="slate export-bay" data-testid="export-panel">
       <header className="panel-title">
-        <span>EXPORT</span>
+        <span>Browser export</span>
         <span>FREE</span>
       </header>
       <div className="tabbar" role="tablist" aria-label="Export kind">
-        <button type="button" role="tab" aria-selected={mode === "webm"} className={`tab ${mode === "webm" ? "is-on" : ""}`} onClick={() => setMode("webm")}>
-          WEBM
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === "webm"}
+          className={`tab ${mode === "webm" ? "is-on" : ""}`}
+          onClick={() => setMode("webm")}
+        >
+          Video
         </button>
-        <button type="button" role="tab" aria-selected={mode === "gif"} className={`tab ${mode === "gif" ? "is-on" : ""}`} onClick={() => setMode("gif")}>
-          REACTION GIF
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === "gif"}
+          className={`tab ${mode === "gif" ? "is-on" : ""}`}
+          onClick={() => setMode("gif")}
+        >
+          Reaction GIF
         </button>
       </div>
+      <p className="export-note" role="status">{exporting ? `Rendering ${Math.round(api.exportProgress * 100)}%` : api.status}</p>
       {mode === "webm" ? (
         <>
-          <p className="export-note">Full program, captured in the browser. Stays on this machine.</p>
-          <button type="button" className="btn btn-ghost" onClick={() => void api.exportWebm()} disabled={api.videoClips.length === 0 || api.busy !== null}>
-            {exporting ? `EXPORT ${Math.round(api.exportProgress * 100)}%` : "EXPORT WEBM"}
+          <button
+            className="btn btn-cyan"
+            disabled={api.busy !== null || !api.videoClips.length}
+            onClick={() => void api.exportWebm(true)}
+          >
+            Export MP4 · Free
+          </button>
+          <p className="export-note">Includes audio. Keep this tab visible. If MP4 conversion fails, Studio saves WebM.</p>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => void api.exportWebm()}
+            disabled={api.videoClips.length === 0 || api.busy !== null}
+          >
+            {exporting ? `EXPORT ${Math.round(api.exportProgress * 100)}%` : "Export WebM · Free"}
           </button>
         </>
       ) : (
         <>
           <div className="gif-seconds" role="group" aria-label="Loop length">
             {LENGTHS.map((length) => (
-              <button key={length} type="button" className={seconds === length ? "is-on" : ""} aria-pressed={seconds === length} onClick={() => setSeconds(length)}>
+              <button
+                key={length}
+                type="button"
+                className={seconds === length ? "is-on" : ""}
+                aria-pressed={seconds === length}
+                onClick={() => setSeconds(length)}
+              >
                 {length}s
               </button>
             ))}
@@ -70,12 +101,25 @@ export function ExportPanel({ api }: { api: EditorController }) {
           </label>
           <label className="field">
             <span>BOTTOM LINE</span>
-            <input value={bottom} maxLength={80} placeholder="Optional" onChange={(event) => setBottom(event.target.value)} />
+            <input
+              value={bottom}
+              maxLength={80}
+              placeholder="Optional"
+              onChange={(event) => setBottom(event.target.value)}
+            />
           </label>
-          <button type="button" className="btn btn-ghost" data-testid="export-gif" onClick={() => void runGif()} disabled={api.videoClips.length === 0 || api.busy !== null}>
-            {exporting ? `GIF ${Math.round(api.exportProgress * 100)}%` : "EXPORT LOOP"}
+          <button
+            type="button"
+            className="btn btn-ghost"
+            data-testid="export-gif"
+            onClick={() => void runGif()}
+            disabled={api.videoClips.length === 0 || api.busy !== null}
+          >
+            {exporting ? `GIF ${Math.round(api.exportProgress * 100)}%` : "Download GIF"}
           </button>
-          <p className="export-note">Starts at the playhead. If the tail is shorter than the length, the slice slides back. 12 fps, looping.</p>
+          <p className="export-note">
+            Starts at the playhead. If the tail is shorter than the length, the slice slides back. 12 fps, looping.
+          </p>
           {script ? (
             <>
               <div className="slate-actions">
@@ -99,6 +143,17 @@ export function ExportPanel({ api }: { api: EditorController }) {
               </pre>
             </>
           ) : null}
+          <button
+            className="btn btn-cyan"
+            disabled={!!api.busy || !api.videoClips.length}
+            onClick={() => {
+              window.open(DOLLAR_GIF_URL, "_blank", "noopener,noreferrer");
+              void runGif();
+            }}
+          >
+            Send clip to DollarGIF
+          </button>
+          <p className="export-note">Downloads the loop and opens the darkroom. Choose the saved GIF there.</p>
           <a className="darkroom-link" href={DOLLAR_GIF_URL} target="_blank" rel="noreferrer" data-testid="dollar-gif">
             {DOLLAR_GIF_LABEL}
           </a>

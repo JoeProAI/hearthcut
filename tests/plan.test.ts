@@ -1,3 +1,4 @@
+import { DEFAULT_MODEL_PICKS } from "../lib/models";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildPlan } from "../lib/plan";
@@ -116,7 +117,7 @@ test("stacked GPU stages stay on RTX PRO 6000 and can trip the auto-stop", () =>
 });
 
 test("rejects a model that is not in the commercial stack", () => {
-  const rejected = validateManifest(manifest({ modelPicks: { generator: "minimax-h3" } }));
+  const rejected = validateManifest(manifest({ modelPicks: { ...DEFAULT_MODEL_PICKS, generator: "minimax-h3" } }));
   assert.equal(rejected.ok, false);
 });
 

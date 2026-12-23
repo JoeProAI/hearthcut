@@ -1,7 +1,7 @@
 import { resolveModelPicks } from "./models";
 import type { ModelPicks, StageId } from "./types";
 
-export const FREE_STARTER_JOBS = 3;
+export const STARTER_CREDITS = 10;
 export const STARTER_PACK_USD = 9;
 export const STARTER_PACK_CREDITS = 50;
 
@@ -160,9 +160,7 @@ export function quoteJob(input: {
   }
   if (stages.includes("comfy-v2v") && picks.matte !== "birefnet") blocks.push("Free matting is BiRefNet.");
   const freeEligible = blocks.length === 0;
-  const note = freeEligible
-    ? "Eligible for a free Crew starter job. The cloud render carries a corner mark."
-    : blocks[0];
+  const note = freeEligible ? "Whole reel estimate only. Launch credits apply in Shot room." : blocks[0];
   return {
     band,
     label: spec.label,
@@ -184,10 +182,10 @@ export interface SettleDecision {
 
 export function decideSettlement(
   quote: JobQuote,
-  balance: { credits: number; freeStarterJobs: number; entitlements: Entitlements },
+  balance: { credits: number; starterCredits: number; entitlements: Entitlements },
 ): SettleDecision | { ok: false; error: string } {
-  if (quote.freeEligible && balance.freeStarterJobs > 0) {
-    return { ok: true, mode: "free", credits: 0, watermark: true };
+  if (quote.freeEligible && balance.starterCredits >= quote.credits) {
+    return { ok: true, mode: "free", credits: 0, watermark: process.env.FREE_WATERMARK_ENABLED === "true" };
   }
   if (quote.fourK && !balance.entitlements.fourK) {
     return { ok: false, error: "4K cloud delivery needs a credit pack. Dry-run and 1080 WebM stay free." };
@@ -195,7 +193,7 @@ export function decideSettlement(
   if (!quote.freeEligible && !balance.entitlements.fullModels) {
     return {
       ok: false,
-      error: "This pass needs a credit pack. Free Crew covers FFmpeg and audio, RIFE 4.26, SeedVR2 3B, FlashVSR, and BiRefNet.",
+      error: "This pass needs a paid credit pack.",
     };
   }
   if (balance.credits < quote.credits) {

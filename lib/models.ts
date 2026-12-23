@@ -114,10 +114,12 @@ export const MODELS: ModelRecord[] = [
     license: LTX_LICENSE,
     licenseNotes: LTX_LICENSE_NOTES,
     vramGb: 95,
-    vramNotes: "Minimum 32 GB VRAM, 32 GB RAM, 100 GB disk. 4K best-quality peak 72.8–94.7 GiB, so it fits RTX PRO 6000 and is tight at 4K.",
+    vramNotes:
+      "Minimum 32 GB VRAM, 32 GB RAM, 100 GB disk. 4K best-quality peak 72.8–94.7 GiB, so it fits RTX PRO 6000 and is tight at 4K.",
     minGpu: "rtx-pro-6000",
     gated: true,
-    notes: "Default generator. 22B. Diffusers pack is Lightricks/LTX-2.5-Diffusers. ComfyUI pack is Lightricks/ComfyUI-LTXVideo. Cold start to ready is about 3 min 10 s. Plan 4K with the slower published wall time until a box is measured.",
+    notes:
+      "Default generator. 22B. Diffusers pack is Lightricks/LTX-2.5-Diffusers. ComfyUI pack is Lightricks/ComfyUI-LTXVideo. Cold start to ready is about 3 min 10 s. Plan 4K with the slower published wall time until a box is measured.",
   },
   {
     id: "wan-2.2-a14b",
@@ -132,7 +134,8 @@ export const MODELS: ModelRecord[] = [
     vramNotes: "A14B peaked about 81 GiB. Fits RTX PRO 6000.",
     minGpu: "rtx-pro-6000",
     gated: false,
-    notes: "Wan 2.2 base (A14B). The Dec 18 audit names this family on the Wan-AI org. The VACE repos below are the ones with full card URLs in that audit.",
+    notes:
+      "Wan 2.2 base (A14B). The Dec 18 audit names this family on the Wan-AI org. The VACE repos below are the ones with full card URLs in that audit.",
   },
   {
     id: "wan-2.2-ti2v-5b",
@@ -461,7 +464,8 @@ export const STAGES: StageRecord[] = [
     id: "comfy-v2v",
     label: "Bernini-R / Wan VFX",
     chip: "VFX",
-    summary: "Bernini-R by default. Wan 2.2 VACE-Fun and Wan 2.1 VACE are the other Apache 2.0 edits. Matte is BiRefNet or SAM 2.1.",
+    summary:
+      "Bernini-R by default. Wan 2.2 VACE-Fun and Wan 2.1 VACE are the other Apache 2.0 edits. Matte is BiRefNet or SAM 2.1.",
     kind: "comfy",
     modelIds: ["bernini-r", "birefnet"],
     modelLoadSec: 90,
@@ -593,3 +597,5 @@ export function assertKnownPicks(raw: unknown): { picks: ModelPicks } | { error:
   }
   return { picks: resolveModelPicks(body as Partial<ModelPicks>) };
 }
+
+export const MUSE = { video: "meta/muse-video-2", image: "meta/muse-image-2" } as const;

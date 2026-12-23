@@ -52,7 +52,17 @@ export function buildPlan(
   const inputs = buildInputs(videos, audios, manifest.fps);
   const watermark = options?.watermark === true;
   const fileGraph = graphFor("files", videos, audios, manifest, size, blurFill, outputFps, videoDurationSec, watermark);
-  const sandboxGraph = graphFor("lavfi", videos, audios, manifest, size, blurFill, outputFps, videoDurationSec, watermark);
+  const sandboxGraph = graphFor(
+    "lavfi",
+    videos,
+    audios,
+    manifest,
+    size,
+    blurFill,
+    outputFps,
+    videoDurationSec,
+    watermark,
+  );
   const slug = slugify(manifest.projectName);
   const fileCommands = commandsFor("files", inputs, fileGraph, slug, outputFps, manifest);
   const sandboxCommands = commandsFor("lavfi", inputs, sandboxGraph, slug, outputFps, manifest);
@@ -167,9 +177,7 @@ function graphFor(
         `[bg${index}]scale=${size.w}:${size.h}:force_original_aspect_ratio=increase,crop=${size.w}:${size.h},boxblur=24:2,eq=brightness=-0.16:saturation=1.15[bgb${index}]`,
       );
       lines.push(`[fg${index}]scale=${size.w}:${size.h}:force_original_aspect_ratio=decrease[fgb${index}]`);
-      lines.push(
-        `[bgb${index}][fgb${index}]overlay=(W-w)/2:(H-h)/2,vignette=angle=PI/5,setsar=1[v${index}]`,
-      );
+      lines.push(`[bgb${index}][fgb${index}]overlay=(W-w)/2:(H-h)/2,vignette=angle=PI/5,setsar=1[v${index}]`);
     } else {
       lines.push(
         `[g${index}]scale=${size.w}:${size.h}:force_original_aspect_ratio=decrease,pad=${size.w}:${size.h}:(ow-iw)/2:(oh-ih)/2:color=0x110E14,setsar=1[v${index}]`,
@@ -197,7 +205,7 @@ function graphFor(
   if (watermark) {
     const mark = Math.max(16, Math.round(size.h * 0.02));
     lines.push(
-      `[${last}]drawtext=fontfile=${FONT}:text='HEARTHCUT':fontsize=${mark}:fontcolor=0xF5F3EE@0.78:x=w-text_w-28:y=22[mark]`,
+      `[${last}]drawtext=fontfile=${FONT}:text='studio.dollargif.com':fontsize=${mark}:fontcolor=0xF5F3EE@0.78:x=w-text_w-28:y=22[mark]`,
     );
     last = "mark";
   }
@@ -239,7 +247,9 @@ function audioFilters(
   if (labels.length === 0) return { lines, hasAudio: false };
   let mixed = labels[0];
   if (labels.length > 1) {
-    lines.push(`[${labels.join("][")}]amix=inputs=${labels.length}:duration=longest:dropout_transition=0:normalize=0[amix]`);
+    lines.push(
+      `[${labels.join("][")}]amix=inputs=${labels.length}:duration=longest:dropout_transition=0:normalize=0[amix]`,
+    );
     mixed = "amix";
   }
   const norm = loudnorm ? "loudnorm=I=-14:TP=-1.5:LRA=11," : "";
@@ -295,7 +305,9 @@ function toScript(commands: string[][], inputs: InputSource[], projectName: stri
     "set -euo pipefail",
     'cd "$(dirname "$0")"',
     "mkdir -p inputs output",
-    ...inputs.map((input) => `#   ${input.fileName}  <- ${input.label} (${input.durationSec.toFixed(2)}s ${input.kind})`),
+    ...inputs.map(
+      (input) => `#   ${input.fileName}  <- ${input.label} (${input.durationSec.toFixed(2)}s ${input.kind})`,
+    ),
     "",
   ];
   const body = commands.map((argv) => argv.map(shellQuote).join(" \\\n  ")).join("\n\n");
@@ -355,7 +367,13 @@ function segmentsFor(videos: ManifestClip[], beats: number[], beatSync: boolean,
   return segments;
 }
 
-function buildWorkflow(videos: ManifestClip[], stages: StageId[], outputFps: number, slug: string, picks: ModelPicks): ComfyWorkflow {
+function buildWorkflow(
+  videos: ManifestClip[],
+  stages: StageId[],
+  outputFps: number,
+  slug: string,
+  picks: ModelPicks,
+): ComfyWorkflow {
   const prompt: Record<string, ComfyNode> = {};
   const first = videos[0];
   prompt["1"] = {
@@ -408,7 +426,12 @@ function buildWorkflow(videos: ManifestClip[], stages: StageId[], outputFps: num
         pushNode({
           class_type: "WanVideoModelLoader",
           inputs: { model: generator.hfId, repo_id: generator.hfId },
-          _meta: { title: generator.name, hfId: generator.hfId, pack: "ComfyUI-WanVideoWrapper", license: generator.license },
+          _meta: {
+            title: generator.name,
+            hfId: generator.hfId,
+            pack: "ComfyUI-WanVideoWrapper",
+            license: generator.license,
+          },
         });
       }
     }
@@ -471,7 +494,12 @@ function buildWorkflow(videos: ManifestClip[], stages: StageId[], outputFps: num
       if (up.id === "ltx-ic-2x") {
         imageNode = pushNode({
           class_type: "LTXVLoRALoader",
-          inputs: { lora_name: "pixel-spatial-upscaler.safetensors", repo_id: up.hfId, gated: true, image: [imageNode, 0] },
+          inputs: {
+            lora_name: "pixel-spatial-upscaler.safetensors",
+            repo_id: up.hfId,
+            gated: true,
+            image: [imageNode, 0],
+          },
           _meta: { title: up.name, hfId: up.hfId, pack: "ComfyUI-LTXVideo", license: up.license },
         });
       } else if (up.id === "flashvsr") {

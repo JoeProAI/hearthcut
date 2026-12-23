@@ -1,11 +1,13 @@
 # HearthCut
 
+See [Studio release notes](STUDIO.md) for the current editor, deployment gates, authentication, storage and worker setup. The original whole reel live mode below is development only.
+
 Browser edit bay for picture, sound, and spot-GPU automation. The timeline plays in the page. The same cut list can dry-run a Daytona sandbox plan at $0, or launch a spot GPU when `DAYTONA_API_KEY` is set.
 
 ## What runs where
 
 - The page is a Next.js App Router client: canvas preview, WebAudio, trim, split, reorder, grade, captions, and a MediaRecorder WebM export.
-- **Load Demo Sequence** paints three procedural clips and a kick bed in the browser. No upload is required to play, scrub, or export.
+* Pacific Drift opens as a local four shot edit with a synthesized soundtrack. See public/reel/credits.txt for footage sources.
 - `GET /api/models` and `GET /api/templates` serve the open-weight registry and the five automation templates.
 - `POST /api/jobs` with `{ "mode": "dry-run" }` returns the FFmpeg shell script, the ComfyUI workflow JSON, the Daytona sandbox spec, and the spot credit estimate. Nothing is launched.
 - `POST /api/jobs` with `{ "mode": "live" }` launches only when the estimate is inside the credit cap and the 15-minute auto-stop, and a key is configured.
@@ -70,9 +72,9 @@ MMAudio, MatAnyone, GIMM-VFI, and MiniMax H3 are not in this stack.
 
 ## Credits
 
-Free Crew keeps the browser timeline, preview, 1080 WebM export, and FFmpeg/Comfy/Daytona script export unlimited. Each workspace also gets 3 cloud starter jobs for FFmpeg and audio, RIFE 4.26, SeedVR2 3B or FlashVSR, and BiRefNet. Those renders carry a corner `HEARTHCUT` mark.
+Free Launch Crew includes 10 starter credits once per signed in account. Browser editing, exports and Muse BYOK use no studio credits. Free GPU exports are watermark free during early testing. See STUDIO.md for the limits.
 
-Paid packs are one-time: Starter $9 / 50 credits, Studio $29 / 200 credits, Batch $99 / 800 credits. A job spends 2, 6, or 12 credits. Dry-run stays $0. With `STRIPE_SECRET_KEY` unset, checkout is a local test confirmation and the webhook route stays dark. With the key and `STRIPE_WEBHOOK_SECRET` set, Checkout is a real `mode=payment` session that charges the catalog price (`STRIPE_PRICE_STARTER`, `STRIPE_PRICE_STUDIO`, `STRIPE_PRICE_BATCH`, or the defaults in `lib/billing.ts`). Credits land from the signed webhook, once per session id. The ledger is `data/billing.json`, written by rename so a refresh cannot double-credit.
+Paid packs remain $9 for 50 credits, $29 for 200 and $99 for 800. Production uses PostgreSQL and signed Stripe webhooks. Live checkout stays gated by ENABLE_STUDIO_CHECKOUT.
 
 Reaction GIF / Loop export is free on every tier, including Free Crew. It grabs a 1–6 second slice from the playhead, burns optional top and bottom lines, and downloads a looping GIF from the browser. The same panel prints an FFmpeg `palettegen` / `paletteuse` command. The DollarGIF link goes to [dollargif.com](https://dollargif.com), Joseph's film-lab storefront for custom 6 second darkroom GIFs.
 

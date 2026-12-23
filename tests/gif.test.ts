@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { encodeLoopingGif } from "../engine/gif";
-import { DOLLAR_GIF_LABEL, DOLLAR_GIF_NOTE, DOLLAR_GIF_URL, clampGifSlice, gifFfmpegScript, gifFrameSize } from "../lib/gif-script";
+import { GIF_DELAY_MS, GIF_FPS, DOLLAR_GIF_LABEL, DOLLAR_GIF_NOTE, DOLLAR_GIF_URL, clampGifSlice, gifFfmpegScript, gifFrameSize } from "../lib/gif-script";
 
 test("gif slice stays inside 1 to 6 seconds and slides back at the tail", () => {
   assert.deepEqual(clampGifSlice(1.25, 4, 8), { startSec: 1.25, durationSec: 4 });
@@ -68,3 +68,12 @@ function solid(width: number, height: number, r: number, g: number, b: number): 
   }
   return frame;
 }
+
+test("quick export keeps three seconds after GIF timing quantization", () => {
+  const frames = Array.from({length: 3 * GIF_FPS}, () => solid(4, 4, 255, 0, 0));
+  const gif = Buffer.from(encodeLoopingGif(frames, 4, 4, GIF_DELAY_MS));
+  let elapsed = 0;
+  const control = Buffer.from([0x21, 0xf9, 4]);
+  for (let i = gif.indexOf(control); i >= 0; i = gif.indexOf(control, i + 8)) elapsed += gif.readUInt16LE(i + 4);
+  assert.equal(elapsed, 300);
+});

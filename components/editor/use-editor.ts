@@ -1,6 +1,7 @@
 "use client";
 
-import { synthesizeBeatBed } from "@/engine/demo-audio";
+import {rate as musicRate,type compose} from "@/engine/score";
+
 import { paintFramed, paintIdle } from "@/engine/frame";
 import { encodeLoopingGif } from "@/engine/gif";
 import { paintRecipe } from "@/engine/recipes";
@@ -13,6 +14,7 @@ import { deliverySize } from "@/lib/plan";
 import { DEFAULT_MODEL_PICKS, STAGES } from "@/lib/models";
 import { applyTemplateClips, templateById } from "@/lib/templates";
 import {
+  captureIndex,
   createId,
   layoutTrack,
   moveClip,
@@ -33,6 +35,7 @@ export interface Asset {
   duration: number;
   width: number;
   height: number;
+  file?: File;
   recipe?: RecipeId;
   url?: string;
 }
@@ -46,10 +49,13 @@ interface Transport {
 const INITIAL_STAGES = STAGES.map((stage) => ({ id: stage.id, enabled: false }));
 
 export interface CreditView {
+  allowance?: ReturnType<typeof import("@/lib/offers").allowance>;
+  owner?: boolean;
   credits: number;
-  freeStarterJobs: number;
+  starterCredits: number;
   entitlements: Entitlements;
   stripe: boolean;
+  simulated?: boolean;
   packs: CreditPack[];
   ledger: { id: string; kind: string; credits: number; note: string; at: string }[];
 }
@@ -63,7 +69,12 @@ export interface TestCheckout {
 
 function typingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
-  return target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable;
+  return (
+    target.tagName === "INPUT" ||
+    target.tagName === "TEXTAREA" ||
+    target.tagName === "SELECT" ||
+    target.isContentEditable
+  );
 }
 
 function pieceAt(clips: Clip[], time: number): string | null {
@@ -82,12 +93,12 @@ function clipAt(clips: ReturnType<typeof layoutTrack>, time: number) {
 
 function previewScale(aspect: AspectId): number {
   if (aspect === "9:16") return 0.4;
-  return 0.5;
+  return 2 / 3;
 }
 
 export function useEditor() {
   const [projectName, setProjectName] = useState("Untitled Reel");
-  const [aspect, setAspectState] = useState<AspectId>("1:1");
+  const [aspect, setAspectState] = useState<AspectId>("16:9");
   const [fps, setFps] = useState<30 | 60>(30);
   const [assets, setAssets] = useState<Asset[]>([]);
   const [videoClips, setVideoClips] = useState<Clip[]>([]);
@@ -130,6 +141,8 @@ export function useEditor() {
   const activeVideo = useRef<HTMLVideoElement | null>(null);
   const scratch = useRef<HTMLCanvasElement | null>(null);
   const audioCtx = useRef<AudioContext | null>(null);
+  const [muted, setMuted] = useState(false);
+  const master = useRef<GainNode | null>(null);
   const analyser = useRef<AnalyserNode | null>(null);
   const audioNodes = useRef<AudioBufferSourceNode[]>([]);
   const exportingRef = useRef(false);
@@ -211,7 +224,9 @@ export function useEditor() {
       const context = new AudioContext();
       const node = context.createAnalyser();
       node.fftSize = 256;
-      node.connect(context.destination);
+      master.current = context.createGain();
+      master.current.gain.value = muted ? 0 : 1;
+      node.connect(master.current).connect(context.destination);
       audioCtx.current = context;
       analyser.current = node;
     }
@@ -266,7 +281,7 @@ export function useEditor() {
     activeVideo.current = null;
   }
 
-  function renderInto(canvas: HTMLCanvasElement, at: number, scale: number) {
+  function renderInto(canvas: HTMLCanvasElement, at: number, scale: number, recording = false) {
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx) return;
     const data = dataRef.current;
@@ -304,7 +319,7 @@ export function useEditor() {
     const options = {
       blurFill,
       caption: showCaption ? caption : null,
-      guides: data.guides,
+      guides: data.guides && canvas === canvasRef.current,
       beat,
       aspect: data.aspect,
       fonts: frameFonts,
@@ -323,7 +338,7 @@ export function useEditor() {
       paintIdle(ctx);
       return;
     }
-    const playingNow = transport.current.playing && transport.current.rate === 1 && !exportingRef.current;
+    const playingNow = recording || transport.current.playing && transport.current.rate === 1 && !exportingRef.current;
     if (activeVideo.current && activeVideo.current !== video) activeVideo.current.pause();
     activeVideo.current = video;
     if (video.readyState >= 2) {
@@ -333,7 +348,7 @@ export function useEditor() {
           if (drift > 0.08) video.currentTime = local;
           void video.play().catch(() => undefined);
         } else if (drift > 0.35) video.currentTime = local;
-      } else if (drift > 0.045) {
+      } else if (drift > (exportingRef.current ? 0.001 : 0.045)) {
         video.pause();
         video.currentTime = local;
       }
@@ -416,7 +431,8 @@ export function useEditor() {
 
   function splitAtPlayhead() {
     const at = transport.current.time;
-    const videoHit = layoutTrack(videoClips).some((clip) => at > clip.start + 0.12 && at < clip.end - 0.12);
+    const selected = selectedClip();
+    const videoHit = layoutTrack(videoClips).some((clip) => (!selected || clip.id === selected.clip.id) && at > clip.start + 0.12 && at < clip.end - 0.12);
     if (videoHit) {
       const result = splitAtTime(videoClips, at);
       if (result.split) {
@@ -426,7 +442,7 @@ export function useEditor() {
         return;
       }
     }
-    const audioHit = layoutTrack(audioClips).some((clip) => at > clip.start + 0.12 && at < clip.end - 0.12);
+    const audioHit = layoutTrack(audioClips).some((clip) => (!selected || clip.id === selected.clip.id) && at > clip.start + 0.12 && at < clip.end - 0.12);
     if (audioHit) {
       const result = splitAtTime(audioClips, at);
       if (result.split) {
@@ -440,7 +456,8 @@ export function useEditor() {
   }
 
   function deleteSelected() {
-    const exists = videoClips.some((clip) => clip.id === selectedId) || audioClips.some((clip) => clip.id === selectedId);
+    const exists =
+      videoClips.some((clip) => clip.id === selectedId) || audioClips.some((clip) => clip.id === selectedId);
     if (!selectedId || !exists) {
       setStatus("SELECT A CLIP");
       setSelectedId(null);
@@ -464,26 +481,53 @@ export function useEditor() {
     return assets.find((asset) => asset.id === id);
   }
 
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    void loadDemo();
+    // Start the example once per editor, never on subsequent timeline changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const [demo, setDemo] = useState(true);
+  function clearProject() {
+    pause();
+    publishTime(0);
+    for (const asset of assets) if (asset.url?.startsWith("blob:")) URL.revokeObjectURL(asset.url);
+    videos.current.forEach((v) => v.remove());
+    videos.current.clear();
+    buffers.current.clear();
+    setVideoClips([]);
+    setAudioClips([]);
+    setAssets([]);
+    setSelectedId(null);
+    setComparison(null);
+    setCaptionText("");
+    setProjectName("Untitled Reel");
+    setDemo(false);
+    setStatus("Ready to import");
+  }
   async function loadDemo() {
-    if (busy) return;
+    if (busy || (assets.length && !window.confirm("Replace this project with the Pacific Drift example?"))) return;
     setBusy("demo");
-    setStatus("CUTTING THE DEMO REEL");
+    setStatus("Loading Pacific Drift");
     try {
-      const duration = 8;
-      const bed = await synthesizeBeatBed(duration, 100);
-      const peaks = waveformPeaks(bed.buffer.getChannelData(0), 96);
+      const duration = 12;
+      const url = "/reel/pacific-drift-12.mp4";
+      const res = await fetch(url, {priority:"low"});
+      if (!res.ok) throw Error("Pacific Drift is unavailable");
+      const buffer = await getAudio().decodeAudioData(await res.arrayBuffer());
+      const peaks = waveformPeaks(buffer.getChannelData(0),640);
       const audioId = createId("asset");
-      buffers.current.set(audioId, bed.buffer);
-      const pictures: Asset[] = [
-        { id: createId("asset"), name: "Phosphor Bars", kind: "video", duration: 2.6, width: 1080, height: 1920, recipe: "phosphor-bars" },
-        { id: createId("asset"), name: "Volt Lattice", kind: "video", duration: 2.7, width: 1080, height: 1920, recipe: "volt-lattice" },
-        { id: createId("asset"), name: "Tape Sweep", kind: "video", duration: 2.7, width: 1080, height: 1920, recipe: "tape-sweep" },
-      ];
+      const pictures: Asset[] = [{id:createId("asset"),name:"Pacific Drift · Muse Video 2.mp4",
+        kind:"video",duration,width:1280,height:720,url}];
+      setDemo(true);
+      setComparison(null);
       const audioAsset: Asset = {
         id: audioId,
-        name: "Kick Bed",
+        name: "Pacific Drift · Wave audio",
         kind: "audio",
-        duration: bed.buffer.duration,
+        duration: buffer.duration,
         width: 0,
         height: 0,
       };
@@ -492,7 +536,7 @@ export function useEditor() {
         assetId: asset.id,
         inPoint: 0,
         outPoint: asset.kind === "audio" ? duration : asset.duration,
-        grade: { contrast: 1.04, saturation: 1.08, sharpen: 0.12 },
+        grade: { contrast: 1, saturation: 1, sharpen: 0 },
         volume: asset.kind === "audio" ? 0.9 : 1,
       });
       pause();
@@ -503,22 +547,28 @@ export function useEditor() {
       videos.current.forEach((video) => video.remove());
       videos.current.clear();
       buffers.current.clear();
-      buffers.current.set(audioId, bed.buffer);
+      buffers.current.set(audioId, buffer);
       setAssets([...pictures, audioAsset]);
-      setVideoClips(pictures.map(makeClip));
+      const clips = [0,3,6,9].map(inPoint => ({...makeClip(pictures[0]), inPoint, outPoint: inPoint+3}));
+      setVideoClips(clips);
       setAudioClips([makeClip(audioAsset)]);
-      setBeatsByAsset((current) => ({ ...current, [audioId]: bed.beats }));
+      setBeatsByAsset((current) => ({ ...current, [audioId]: detectBeats(buffer.getChannelData(0), buffer.sampleRate) }));
       setPeaksByAsset((current) => ({ ...current, [audioId]: peaks }));
-      setAspectState("1:1");
+      setAspectState("16:9");
       setFps(30);
-      setStages(STAGES.map((stage) => ({ id: stage.id, enabled: ["square-frame", "loudnorm-mix", "beat-sync"].includes(stage.id) })));
-      setCaptionText("HEARTHCUT");
-      setGuides(true);
+      setStages(
+        STAGES.map((stage) => ({
+          id: stage.id,
+          enabled: ["square-frame", "loudnorm-mix", "beat-sync"].includes(stage.id),
+        })),
+      );
+      setCaptionText("");
+      setGuides(false);
       setCoverFrame(true);
       setContactSheet(false);
-      setSelectedId(null);
-      setProjectName("Demo Reel");
-      setStatus("DEMO REEL PARKED · SPACE TO ROLL");
+      setSelectedId(clips[0].id);
+      setProjectName("Pacific Drift");
+      setStatus("Muse Video 2 · 4 shots · 12 seconds");
     } catch (error) {
       setStatus(error instanceof Error ? error.message.toUpperCase() : "DEMO REEL FAILED");
     } finally {
@@ -526,7 +576,10 @@ export function useEditor() {
     }
   }
 
-  async function addFiles(list: FileList | File[]) {
+  const [comparison, setComparison] = useState<{ before: Clip; after: string; id: string } | null>(null);
+  async function addFiles(list: FileList | File[], take?: { target: Clip; insert: boolean; compare: boolean }) {
+    let added: Clip | undefined;
+    setDemo(false);
     const files = [...list];
     for (const file of files) {
       const audio = file.type.startsWith("audio") || /\.(mp3|wav|m4a|aac|ogg|flac)$/i.test(file.name);
@@ -555,7 +608,14 @@ export function useEditor() {
           setAssets((current) => [...current, asset]);
           setAudioClips((current) => [
             ...current,
-            { id: createId("clip"), assetId: asset.id, inPoint: 0, outPoint: buffer.duration, grade: { contrast: 1, saturation: 1, sharpen: 0 }, volume: 0.9 },
+            {
+              id: createId("clip"),
+              assetId: asset.id,
+              inPoint: 0,
+              outPoint: buffer.duration,
+              grade: { contrast: 1, saturation: 1, sharpen: 0 },
+              volume: 0.9,
+            },
           ]);
           setBeatsByAsset((current) => ({ ...current, [asset.id]: beats }));
           setPeaksByAsset((current) => ({ ...current, [asset.id]: peaks }));
@@ -572,6 +632,7 @@ export function useEditor() {
             id: createId("asset"),
             name: file.name,
             kind: "video",
+            file,
             duration: meta.duration,
             width: meta.width,
             height: meta.height,
@@ -585,17 +646,36 @@ export function useEditor() {
             }));
           }
           setAssets((current) => [...current, asset]);
-          setVideoClips((current) => [
-            ...current,
-            {
-              id: createId("clip"),
-              assetId: asset.id,
-              inPoint: 0,
-              outPoint: meta.duration,
-              grade: { contrast: 1, saturation: 1, sharpen: 0 },
-              volume: 1,
-            },
-          ]);
+          const clip: Clip = {
+            id: createId("clip"),
+            assetId: asset.id,
+            inPoint: 0,
+            outPoint: meta.duration,
+            grade: { contrast: 1, saturation: 1, sharpen: 0 },
+            volume: 1,
+          };
+          const index = take
+            ? layoutTrack(dataRef.current.videoClips).findIndex(
+                (c) =>
+                  c.id === take.target.id &&
+                  c.assetId === take.target.assetId &&
+                  c.inPoint === take.target.inPoint &&
+                  c.outPoint === take.target.outPoint,
+              )
+            : -1;
+          if (take && index >= 0) {
+            pause();
+            const at = layoutTrack(dataRef.current.videoClips)[index];
+            setVideoClips((current) => {
+              const updated = [...current];
+              updated.splice(index + Number(take.insert), take.insert ? 0 : 1, clip);
+              return updated;
+            });
+            publishTime(take.insert ? at.end : at.start);
+            setComparison(take.compare ? { before: take.target, after: asset.id, id: clip.id } : null);
+          } else setVideoClips((current) => [...current, clip]);
+          added = clip;
+          setSelectedId(clip.id);
           setStatus(`PICTURE IN · ${file.name.toUpperCase()}`);
         }
       } catch {
@@ -603,6 +683,7 @@ export function useEditor() {
         setStatus(`COULD NOT DECODE ${file.name.toUpperCase()}`);
       }
     }
+    return added;
   }
 
   function manifest(): JobManifest {
@@ -685,7 +766,58 @@ export function useEditor() {
     }
   }
 
-  async function exportWebm() {
+  async function encodeTimeline(canvas: HTMLCanvasElement, duration: number, mp4: boolean) {
+    const { Output, BufferTarget, CanvasSource, AudioBufferSource, Mp4OutputFormat, WebMOutputFormat, canEncodeVideo, canEncodeAudio } = await import("mediabunny");
+    const rate = 48000;
+    const mix = new OfflineAudioContext(2, Math.ceil(duration * rate), rate);
+    let audible = false;
+    for (const clip of [...layoutTrack(audioClips), ...layoutTrack(videoClips)]) {
+      const buffer = buffers.current.get(clip.assetId);
+      if (!buffer || clip.start >= duration) continue;
+      const source = mix.createBufferSource();
+      source.buffer = buffer;
+      const gain = mix.createGain();
+      gain.gain.value = clip.volume;
+      source.connect(gain).connect(mix.destination);
+      source.start(clip.start, clip.inPoint, clip.outPoint - clip.inPoint);
+      audible = true;
+    }
+    const pcm = audible ? await mix.startRendering() : null;
+    await settleFrame(canvas, 0, 1);
+    const codec = mp4 ? "avc" : "vp9";
+    const bitrate = 8_000_000;
+    if (!await canEncodeVideo(codec, { width: canvas.width, height: canvas.height, bitrate, frameRate: fps }))
+      throw Error("No video encoder");
+    const aac = pcm && mp4 && await canEncodeAudio("aac", { sampleRate:rate, numberOfChannels:2, bitrate:128000 });
+    const output = new Output({target:new BufferTarget(),format:mp4 ? new Mp4OutputFormat() : new WebMOutputFormat()});
+    const track = new CanvasSource(canvas, {codec, bitrate});
+    output.addVideoTrack(track,{frameRate:fps});
+    const sound = pcm ? new AudioBufferSource({codec:aac ? "aac" : "opus",bitrate:128000}) : null;
+    if (sound) output.addAudioTrack(sound);
+    await output.start();
+    try {
+      const count = Math.ceil(duration * fps);
+      const draw = async () => {
+        for (let i = 0; i < count; i++) {
+          const at = i / fps;
+          await settleFrame(canvas, at, 1);
+          await track.add(at, Math.min(1 / fps, duration - at));
+          setExportProgress((i + 1) / count);
+        }
+        track.close();
+      };
+      await Promise.all([draw(), pcm && sound ? sound.add(pcm).then(()=>sound.close()) : Promise.resolve()]);
+      await output.finalize();
+      const ext = mp4 ? "mp4" : "webm";
+      downloadBlob(new Blob([output.target.buffer!], {type:"video/"+ext}), slug(projectName)+"."+ext);
+      setStatus(ext.toUpperCase() + " saved · " + count + " frames" + (pcm ? aac ? " · AAC" : " · Opus" : ""));
+    } catch (error) {
+      await output.cancel().catch(()=>{});
+      throw error;
+    }
+  }
+
+  async function exportWebm(mp4 = false) {
     if (busy) return;
     const length = videoDuration;
     if (length < 0.25) {
@@ -707,7 +839,16 @@ export function useEditor() {
       MediaRecorder.isTypeSupported(type),
     );
     try {
-      renderInto(exportCanvas, 0, 1);
+      // Frame timestamps must not depend on browser painting speed.
+      if (length <= 60 && typeof VideoEncoder !== "undefined") {
+        try {
+          await encodeTimeline(exportCanvas, length, mp4);
+          return;
+        } catch {
+          setStatus("Using browser recording fallback. Keep this tab visible.");
+        }
+      }
+      await settleFrame(exportCanvas, 0, 1);
       const stream = exportCanvas.captureStream(0);
       const videoTrack = stream.getVideoTracks()[0] as MediaStreamTrack & { requestFrame?: () => void };
       const captureFrame = () => videoTrack.requestFrame?.();
@@ -737,7 +878,8 @@ export function useEditor() {
         const track = destination.stream.getAudioTracks()[0];
         if (track) stream.addTrack(track);
       }
-      const recorder = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 8_000_000 } : undefined);
+      const nativeMP4 = mp4 && MediaRecorder.isTypeSupported("video/mp4;codecs=avc1.42E01E,mp4a.40.2");
+      const recorder = new MediaRecorder(stream, nativeMP4 ? {mimeType:"video/mp4;codecs=avc1.42E01E,mp4a.40.2",videoBitsPerSecond:8_000_000} : mime ? { mimeType: mime, videoBitsPerSecond: 8_000_000 } : undefined);
       const chunks: Blob[] = [];
       recorder.ondataavailable = (event) => {
         if (event.data.size) chunks.push(event.data);
@@ -752,10 +894,11 @@ export function useEditor() {
         const step = () => {
           const elapsed = (performance.now() - started) / 1000;
           const at = Math.min(length, elapsed);
-          renderInto(exportCanvas, at, 1);
-          if (elapsed - lastCapture >= 1 / 30) {
+          renderInto(exportCanvas, Math.min(at, length - 0.001), 1, true);
+          const frame = captureIndex(elapsed, fps);
+          if (frame > lastCapture) {
             captureFrame();
-            lastCapture = elapsed;
+            lastCapture = frame;
           }
           setExportProgress(at / length);
           publishTime(at);
@@ -764,11 +907,37 @@ export function useEditor() {
         };
         requestAnimationFrame(step);
       });
+      activeVideo.current?.pause();
       recorder.stop();
       await stopped;
       await mix.close();
       const blob = new Blob(chunks, { type: recorder.mimeType || "video/webm" });
-      downloadBlob(blob, `${slug(projectName)}.webm`);
+      if (!blob.size) throw Error("Empty recording. Try a different browser.");
+      if (nativeMP4) {
+        downloadBlob(blob, slug(projectName) + ".mp4");
+        setStatus("MP4 saved");
+        return;
+      }
+      if (mp4) {
+        try {
+        const { Input, BlobSource, WEBM, Conversion, Output, Mp4OutputFormat, BufferTarget } =
+          await import("mediabunny");
+        const input = new Input({ formats: [WEBM], source: new BlobSource(blob) });
+        const output = new Output({ format: new Mp4OutputFormat(), target: new BufferTarget() });
+        const aac = typeof AudioEncoder !== "undefined" && (await AudioEncoder.isConfigSupported({codec:"mp4a.40.2", sampleRate:48000,numberOfChannels:2,bitrate:128000}).catch(()=>null))?.supported;
+        const conversion = await Conversion.init({ input, output, video: { codec: "avc" }, audio: { codec: aac ? "aac" : "opus" } });
+        if (!conversion.isValid || conversion.discardedTracks.length) throw Error("WebCodecs unavailable. Use WebM.");
+        await conversion.execute();
+        downloadBlob(new Blob([output.target.buffer!], { type: "video/mp4" }), slug(projectName) + ".mp4");
+        setStatus(aac || !hasAudio ? "MP4 saved" : "MP4 saved with Opus audio");
+        return;
+        } catch {
+          downloadBlob(blob, slug(projectName) + ".webm");
+          setStatus("MP4 encoding unavailable. Saved WebM instead.");
+          return;
+        }
+      }
+      downloadBlob(blob, slug(projectName) + ".webm");
       setStatus("WEBM PREVIEW SAVED · $0");
     } catch (error) {
       setStatus(error instanceof Error ? error.message.toUpperCase() : "EXPORT FAILED");
@@ -822,7 +991,12 @@ export function useEditor() {
       downloadBlob(new Blob([copy], { type: "image/gif" }), `${slug(projectName)}-loop.gif`);
       const laid = layoutTrack(data.videoClips);
       const clip = clipAt(laid, slice.startSec);
-      const clipIndex = clip ? Math.max(0, laid.findIndex((item) => item.id === clip.id)) : 0;
+      const clipIndex = clip
+        ? Math.max(
+            0,
+            laid.findIndex((item) => item.id === clip.id),
+          )
+        : 0;
       const script = gifFfmpegScript({
         startSec: slice.startSec,
         durationSec: slice.durationSec,
@@ -896,7 +1070,12 @@ export function useEditor() {
       setStatus("LOAD PICTURE BEFORE A TEMPLATE");
       return;
     }
-    const next = applyTemplateClips(videoClips, template, timelineBeats, (assetId) => assetFor(assetId)?.duration ?? 30);
+    const next = applyTemplateClips(
+      videoClips,
+      template,
+      timelineBeats,
+      (assetId) => assetFor(assetId)?.duration ?? 30,
+    );
     setVideoClips(next);
     setAspectState(template.aspect);
     setFps(template.fps);
@@ -910,14 +1089,16 @@ export function useEditor() {
   function toggleStage(id: StageId) {
     const turningOn = !stages.find((stage) => stage.id === id)?.enabled;
     setStages((current) => current.map((stage) => (stage.id === id ? { ...stage, enabled: !stage.enabled } : stage)));
-    if (id === "square-frame" && turningOn) setAspectState("1:1");
+    if (id === "square-frame" && turningOn) setAspectState("16:9");
     if (id === "rife" && turningOn) setFps(60);
   }
 
   function setAspect(next: AspectId) {
     setAspectState(next);
     if (next !== "1:1") {
-      setStages((current) => current.map((stage) => (stage.id === "square-frame" ? { ...stage, enabled: false } : stage)));
+      setStages((current) =>
+        current.map((stage) => (stage.id === "square-frame" ? { ...stage, enabled: false } : stage)),
+      );
     }
   }
 
@@ -956,7 +1137,8 @@ export function useEditor() {
       }
       last = now;
       const preview = canvasRef.current;
-      if (preview && !exportingRef.current) renderInto(preview, transport.current.time, previewScale(dataRef.current.aspect));
+      if (preview && !exportingRef.current)
+        renderInto(preview, transport.current.time, previewScale(dataRef.current.aspect));
       if (current.playing && analyser.current && now - lastMeter > 90) {
         const bins = new Uint8Array(analyser.current.fftSize);
         analyser.current.getByteTimeDomainData(bins);
@@ -982,7 +1164,7 @@ export function useEditor() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.repeat || typingTarget(event.target)) return;
+      if (event.repeat || typingTarget(event.target) || document.querySelector("dialog[open], .welcome, .takes-entry")) return;
       const key = event.key.toLowerCase();
       if (event.code === "Space") {
         event.preventDefault();
@@ -1023,10 +1205,18 @@ export function useEditor() {
     };
   }, []);
 
+  useEffect(() => {
+    const update = () => void refreshCredits();
+    window.addEventListener("studio-auth", update);
+    return () => window.removeEventListener("studio-auth", update);
+  }, []);
   async function refreshCredits() {
     try {
       const response = await fetch("/api/credits");
-      if (!response.ok) return;
+      if (!response.ok) {
+        setCreditView(null);
+        return;
+      }
       setCreditView((await response.json()) as CreditView);
     } catch {
       setCreditView(null);
@@ -1038,7 +1228,9 @@ export function useEditor() {
     const params = new URLSearchParams(window.location.search);
     if (params.get("checkout") === "success" || params.get("checkout") === "cancel") {
       setCreditsOpen(true);
-      setStatus(params.get("checkout") === "success" ? "CHECKOUT RETURNED · CREDITS LAND ON THE WEBHOOK" : "CHECKOUT CANCELLED");
+      setStatus(
+        params.get("checkout") === "success" ? "CHECKOUT RETURNED · CREDITS LAND ON THE WEBHOOK" : "CHECKOUT CANCELLED",
+      );
     }
   }, []);
 
@@ -1056,6 +1248,11 @@ export function useEditor() {
     };
   }, []);
 
+  useEffect(()=>{
+    if(transport.current.playing && !exportingRef.current) startAudio(transport.current.time);
+    // Reschedule the live mix after a trim, split or volume change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[audioClips,videoClips]);
   const laidVideo = layoutTrack(videoClips);
   const laidAudio = layoutTrack(audioClips);
   const selection = selectedClip();
@@ -1164,7 +1361,13 @@ export function useEditor() {
           setStatus(payload.error || "TEST CHECKOUT FAILED");
           return;
         }
-        if (payload.account) setCreditView((current) => ({ ...(current ?? payload.account!), ...payload.account!, stripe: current?.stripe ?? false, packs: current?.packs ?? [] }));
+        if (payload.account)
+          setCreditView((current) => ({
+            ...(current ?? payload.account!),
+            ...payload.account!,
+            stripe: current?.stripe ?? false,
+            packs: current?.packs ?? [],
+          }));
         setTestCheckout(null);
         setStatus("TEST PACK LANDED · $0 CHARGED");
         await refreshCredits();
@@ -1181,7 +1384,9 @@ export function useEditor() {
     toggleIcLora(id: string) {
       setModelPicks((current) => ({
         ...current,
-        icLoras: current.icLoras.includes(id) ? current.icLoras.filter((item) => item !== id) : [...current.icLoras, id],
+        icLoras: current.icLoras.includes(id)
+          ? current.icLoras.filter((item) => item !== id)
+          : [...current.icLoras, id],
       }));
     },
     canvasRef,
@@ -1190,8 +1395,104 @@ export function useEditor() {
     programDuration,
     selection,
     assetFor,
+    demo,
+    clearProject,
     loadDemo,
     addFiles,
+    async appendTake(file: File, beats: {start: number; end: number}[]) {
+      if (busy || !beats.length) return false;
+      pause();
+      const replaceDemo = demo && !assets.some(a => a.file);
+      const clip = await addFiles([file]);
+      if (!clip) return false;
+      const cuts = beats.map(b => ({
+        ...clip, id: createId("clip"), inPoint: b.start, outPoint: Math.min(b.end, clip.outPoint),
+      }));
+      // addFiles probes the media and initially appends one untrimmed clip.
+      setVideoClips(current => [...(replaceDemo ? [] : current.filter(c => c.id !== clip.id)), ...cuts]);
+      if (replaceDemo) {
+        setAudioClips([]);
+        setCaptionText("");
+        setCoverFrame(false);
+        setProjectName(file.name.replace(/\.[^.]+$/, "").slice(0, 48));
+      }
+      setComparison(null);
+      setSelectedId(cuts[0].id);
+      publishTime(replaceDemo ? 0 : videoDuration);
+      setStatus("TAKE ADDED · " + cuts.length + (cuts.length === 1 ? " BEAT" : " BEATS"));
+      return true;
+    },
+    async loadBenchmark(name: "720p" | "1080p" | "combined") {
+      const root = process.env.NEXT_PUBLIC_BENCHMARK_ORIGIN;
+      if (!root || busy) return;
+      setBusy("demo");
+      try {
+        const download = async (file: string) => {
+          const r = await fetch(root + "/" + file + ".mp4");
+          if (!r.ok) throw Error("Missing clip");
+          return new File([await r.blob()], file.split("/").pop() + ".mp4", { type: "video/mp4" });
+        };
+        const pair = name === "combined";
+        const first = await addFiles([await download(pair ? "source" : name)]);
+        if (first && !pair) {
+          pause();
+          setComparison(null);
+          publishTime(videoDuration);
+        }
+        if (first && pair) {
+          const after = await download("originals/hearthcut_bench_60fps");
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          await addFiles([after], { target: first, insert: false, compare: true });
+        }
+      } catch {
+        setStatus("BENCHMARK MEDIA UNAVAILABLE");
+      } finally {
+        setBusy(null);
+      }
+    },
+    comparison,
+    refreshCredits,
+    slow() {
+      if (rate === 0.5) {
+        pause();
+        return;
+      }
+      playFrom(transport.current.time);
+      stopAudio();
+      transport.current.rate = 0.5;
+      setRate(0.5);
+    },
+    acceptTake() {
+      setComparison(null);
+    },
+    restore() {
+      if (!comparison) return;
+      setVideoClips((current) => current.map((c) => (c.id === comparison.id ? comparison.before : c)));
+      setSelectedId(comparison.before.id);
+      setComparison(null);
+    },
+    muted,
+    toggleMute() {
+      if (master.current) master.current.gain.value = muted ? 1 : 0;
+      setMuted(!muted);
+    },
+    pause,
+    addScore(score:ReturnType<typeof compose>,name:string,replaceId?:string){
+      pause();
+      const buffer=getAudio().createBuffer(2,score.left.length,musicRate);
+      buffer.getChannelData(0).set(score.left);
+      buffer.getChannelData(1).set(score.right);
+      const id=createId("asset"),clip:Clip={id:createId("clip"),assetId:id,inPoint:0,outPoint:buffer.duration,volume:.65,grade:{contrast:1,saturation:1,sharpen:0}};
+      const start=laidAudio.find(c=>c.id===replaceId)?.start??trackDuration(audioClips);
+      buffers.current.set(id,buffer);
+      setAssets(current=>[...current,{id,name,kind:"audio",duration:buffer.duration,width:0,height:0}]);
+      setAudioClips(current=>replaceId?current.map(c=>c.id===replaceId?clip:c):[...current,clip]);
+      setPeaksByAsset(current=>({...current,[id]:waveformPeaks(score.left,640)}));
+      setBeatsByAsset(current=>({...current,[id]:score.beats}));
+      publishTime(start);
+      setSelectedId(clip.id);
+      setStatus("Music ready · Press play to hear the mix");
+    },
     togglePlay,
     seek,
     shuttle,
@@ -1236,11 +1537,13 @@ export function useEditor() {
     },
     setVolume(volume: number) {
       if (!selection) return;
-      const apply = (clips: Clip[]) => clips.map((clip) => (clip.id === selection.clip.id ? { ...clip, volume } : clip));
+      const apply = (clips: Clip[]) =>
+        clips.map((clip) => (clip.id === selection.clip.id ? { ...clip, volume } : clip));
       if (selection.track === "video") setVideoClips(apply);
       else setAudioClips(apply);
     },
     removeAsset(id: string) {
+      if (comparison && [comparison.before.assetId, comparison.after].includes(id)) setComparison(null);
       const asset = assetFor(id);
       if (asset?.url) URL.revokeObjectURL(asset.url);
       buffers.current.delete(id);
@@ -1278,10 +1581,17 @@ function downloadBlob(blob: Blob, filename: string) {
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = filename;
+  document.body.appendChild(anchor);
   anchor.click();
-  URL.revokeObjectURL(url);
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
 function slug(name: string) {
-  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "hearthcut";
+  return (
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "hearthcut"
+  );
 }

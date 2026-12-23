@@ -43,8 +43,8 @@ export function paintFramed(
       height / 2,
       Math.max(width, height) * 0.68,
     );
-    vignette.addColorStop(0, "rgba(17,14,20,0.04)");
-    vignette.addColorStop(1, "rgba(17,14,20,0.78)");
+    vignette.addColorStop(0, "rgba(3,4,10,0.04)");
+    vignette.addColorStop(1, "rgba(3,4,10,0.78)");
     ctx.fillStyle = vignette;
     ctx.fillRect(0, 0, width, height);
   }
@@ -63,11 +63,6 @@ export function paintFramed(
   ctx.restore();
   if (options.caption) drawCaption(ctx, options.caption, width, height, options.fonts);
   if (options.guides) drawGuides(ctx, width, height, options.aspect, options.fonts);
-  if (options.beat > 0.04) {
-    ctx.strokeStyle = `rgba(200,255,46,${options.beat})`;
-    ctx.lineWidth = Math.max(3, width * 0.008);
-    ctx.strokeRect(8, 8, width - 16, height - 16);
-  }
 }
 
 export function paintIdle(ctx: CanvasRenderingContext2D): void {
@@ -100,7 +95,7 @@ function drawCaption(
 ): void {
   const y = height * 0.78;
   const boxHeight = Math.max(36, height * 0.07);
-  ctx.fillStyle = "rgba(17,14,20,0.82)";
+  ctx.fillStyle = "rgba(3,4,10,0.82)";
   ctx.fillRect(width * 0.08, y - boxHeight * 0.72, width * 0.84, boxHeight);
   ctx.fillStyle = "#F5F3EE";
   ctx.textAlign = "center";
@@ -121,16 +116,16 @@ function drawGuides(
   ctx.save();
   ctx.setLineDash([7, 6]);
   ctx.lineWidth = 1.5;
-  ctx.strokeStyle = "rgba(46,216,255,0.9)";
+  ctx.strokeStyle = "rgba(159,232,255,0.9)";
   for (const inset of [0.05, 0.1]) {
     ctx.strokeRect(width * inset, height * inset, width * (1 - inset * 2), height * (1 - inset * 2));
   }
   ctx.setLineDash([]);
   const bottom = aspect === "16:9" ? 0.1 : 0.18;
-  ctx.fillStyle = "rgba(17,14,20,0.42)";
+  ctx.fillStyle = "rgba(3,4,10,0.42)";
   ctx.fillRect(0, 0, width, height * 0.1);
   ctx.fillRect(0, height * (1 - bottom), width, height * bottom);
-  ctx.fillStyle = "#2ED8FF";
+  ctx.fillStyle = "#9fe8ff";
   ctx.font = `600 ${Math.max(11, Math.round(height * 0.02))}px ${fonts.mono}`;
   ctx.fillText("SAFE", width * 0.12, height * (1 - bottom) + Math.max(16, height * 0.028));
   ctx.restore();
